@@ -23,7 +23,7 @@ class JudgeConfig:
             raise ValueError("explicit judge model is required")
         if not math.isfinite(self.timeout) or self.timeout <= 0:
             raise ValueError("judge timeout must be positive and finite")
-        if self.api_key_env and not os.environ.get(self.api_key_env):
+        if not self.api_key_env or not os.environ.get(self.api_key_env):
             raise ValueError(f"judge credential environment variable {self.api_key_env} is empty")
         if self.reasoning_effort is not None and not self.reasoning_effort.strip():
             raise ValueError("judge reasoning effort must be nonempty when specified")
@@ -35,10 +35,7 @@ class JudgeConfig:
 
 
 def same_model(left, right):
-    """Ollama lists `name` and `name:latest` as the same model."""
-    def normalize(name):
-        return str(name).strip().removesuffix(":latest")
-    return bool(left) and bool(right) and normalize(left) == normalize(right)
+    return bool(left and right) and str(left).strip() == str(right).strip()
 
 
 def answering_model(capture_provenance):
@@ -59,7 +56,7 @@ class RagasJudge:
         import httpx
         self.client = AsyncOpenAI(
             base_url=config.base_url,
-            api_key=os.environ[config.api_key_env] if config.api_key_env else "local",
+            api_key=os.environ[config.api_key_env],
             timeout=config.timeout, max_retries=0,
             http_client=httpx.AsyncClient(transport=transport, timeout=config.timeout, trust_env=transport is None),
         )

@@ -5,7 +5,7 @@ package embedding
 import "context"
 
 // Embedder produces vectors for one or more inputs and reports the configured
-// vector size. Providers such as Ollama implement this contract in Adapters.
+// vector size. Hosted adapters implement this contract.
 type Embedder interface {
 	Embed(ctx context.Context, text string) ([]float32, error)
 	Dimensions() int

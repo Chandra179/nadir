@@ -31,11 +31,11 @@ ingest:
   workers: 8
   max_file_bytes: 16777216       # 16 MiB per document upload/source file
   max_upload_bytes: 67108864    # 64 MiB per multipart request
-  embed_batch_size: 64           # bound each Ollama embedding request
+  embed_batch_size: 64           # bound each hosted embedding request
   max_chunks_per_file: 10000     # reject pathological documents before indexing
 
 qdrant:
-  addr: "localhost:6334"
+  url: "" # set QDRANT_URL to the hosted HTTPS cluster URL
   collection: "documents_chunks_reading"
   top_k: 5
   prefetch_mul: 5  # store-level candidate multiplier for hybrid search legs
@@ -49,15 +49,14 @@ qdrant:
   hnsw_ef: 0
 
 embedder:
-  provider: "ollama"
-  model: "embeddinggemma-300m-q8:latest"
-  ollama_addr: "http://localhost:11434"
+  model: "@cf/google/embeddinggemma-2"
+  addr: "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai"
+  api_key_env: "CLOUDFLARE_API_TOKEN"
   dimensions: 768
   request_timeout: 60s
   query_prefix: "task: search result | query: "   # prepended to queries at search time (EmbeddingGemma task instruction; empty = off)
-  # num_gpu: 0               # optional: keep embeddings on CPU when a larger answer model occupies the GPU; omitted = Ollama placement
   document_prefix: "title: none | text: "          # prepended to chunks at ingest time; requires reindex when changed
-  max_input_chars: 8000                            # rune-clamp on dense embed inputs so Ollama never truncates silently (0 = off)
+  max_input_chars: 8000                            # rune-clamp on dense embed inputs to bound hosted input size (0 = off)
 
 chunker:
   provider: "recursive"  # recursive | sentence-window (measured 2026-09-27, ADR 0033: recursive stays)
@@ -84,34 +83,20 @@ search:
 
 reranker:
   enabled: false   # opt in only after a measured gain on the current embedding profile
-  addr: "http://localhost:5002"
-  model: "BAAI/bge-reranker-v2-m3" # swappable sidecar cross-encoder (env RERANKER_MODEL overrides); revert to cross-encoder/ms-marco-MiniLM-L-6-v2 for the tiny/fast baseline
+  addr: "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai"
+  api_key_env: "CLOUDFLARE_API_TOKEN"
+  max_concurrent: 1
+  queue_timeout: 30s
+  model: "@cf/baai/bge-reranker-base"
   candidate_mul: 4     # fetch topK*4 candidates before reranking (more headroom for the reranker to reorder)
   request_timeout: 30s
   adaptive_enabled: false # opt in until release-gated judgments confirm no quality regression
   adaptive_margin_threshold: 0.01 # rerank when dense/lexical top results disagree or fused top margin is below 1%
 
-# Local inference profile. LLM and embedding concurrency is owned by the
-# Ollama scheduler (OLLAMA_NUM_PARALLEL) plus each role's request_timeout, so
-# no client-side gate is imposed. The reranker keeps an explicit client-side
-# queue; it is CPU by default for portable laptop operation — use the GPU
-# Compose override with device=cuda only when Ollama and the reranker have a
-# measured hardware budget.
-inference:
-  profile: "local"
-  ollama:
-    keep_alive: 5m
-  reranker:
-    max_concurrent: 1
-    queue_timeout: 30s
-    device: "cpu"
-    backend: "torch"
-
 # Process-local operation gates (bounded, finite queues). Indexing is
 # single-writer; destructive mutations have a separate budget. Documents
 # coordinates reset with indexing; Chat coordinates edits/deletions with its
 # active turns. A request exceeding queue_timeout fails with a capacity error.
-# LLM/embedding concurrency is owned by the Ollama scheduler, not these gates.
 # These limits coordinate one API process only; they are not distributed.
 gates:
   indexing:
@@ -122,14 +107,15 @@ gates:
     queue_timeout: 10s
 
 enrichment:
-  # Index-time LLM enrichment (uses Ollama; one-time cost per chunk, zero
+  # Index-time LLM enrichment (one hosted call per chunk, zero
   # query-time latency). Changing these requires a reindex to take effect.
   request_timeout: 120s
   contextual:
     enabled: false          # Anthropic-style LLM-written situational context prepended to each chunk before embedding
-    ollama_addr: "http://localhost:11434"
-    model: "qwen3.5:4b"
-    think: false             # request final context text without a reasoning trace
+    addr: "https://api.groq.com/openai/v1"
+    api_key_env: "GROQ_API_KEY"
+    model: "qwen/qwen3.8-27b"
+
 
 semantic_cache:
   enabled: true     # set true to enable; requires no extra infra (reuses Qdrant)
@@ -138,13 +124,14 @@ semantic_cache:
   ttl: 24h           # 0 = no expiry
 
 generator:
-  enabled: true      # set true + ensure the Ollama model is pulled; the dashboard or POST /api/v1/turns with generate=true
-  ollama_addr: "http://localhost:11434"
-  model: "qwen3.5:4b"  # explicitly configured answer model; evaluation commands are in eval/README.md; no automatic model fallback
-  think: false          # keep the bounded output budget for the answer
+  enabled: true      # set true to enable hosted answer generation; the dashboard or POST /api/v1/turns with generate=true
+  addr: "https://api.groq.com/openai/v1"
+  api_key_env: "GROQ_API_KEY"
+  model: "qwen/qwen3.8-27b"  # explicitly configured answer model; evaluation commands are in eval/README.md; no automatic model fallback
+
   request_timeout: 120s
   max_output_tokens: 512 # bound answer generation; prevents an unending stream
-  num_ctx: 4096          # pin the Ollama context window: prompt budget + instructions + output must fit (GENERATOR_NUM_CTX)
+  context_window_tokens: 4096 # local prompt budget, independent of the hosted model window
 
 chat:
   # Chat use-case tuning: prompt assembly and the streaming turn lifecycle.
@@ -164,9 +151,10 @@ rewriter:
   enabled: true
   turns: 4           # prior turns fed to the rewriter
   request_timeout: 8s
-  ollama_addr: "http://localhost:11434"
-  model: "qwen3.5:4b"
-  think: false       # a bounded rewrite must return the search query
+  addr: "https://api.groq.com/openai/v1"
+  api_key_env: "GROQ_API_KEY"
+  model: "qwen/qwen3.8-27b"
+
 
 history:
   enabled: true              # persists chat sessions/turns to Qdrant, no extra infra
@@ -174,7 +162,8 @@ history:
   session_page_size: 50      # sidebar sessions returned per request
   turn_page_size: 500        # Qdrant scroll page used while loading one session
 
-docling:
-  enabled: false             # enable PDF intake when the Docling sidecar is available
-  addr: "http://localhost:5003"
+pdf:
+  enabled: false
+  addr: "https://api.cloud.llamaindex.ai"
+  api_key_env: "LLAMA_CLOUD_API_KEY"
   request_timeout: 120s

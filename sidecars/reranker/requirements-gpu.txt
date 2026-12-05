@@ -1,6 +1,0 @@
-# GPU (CUDA) build: plain PyPI torch for linux bundles the CUDA runtime via
-# its nvidia-* dependencies, so no system CUDA toolkit is needed — but the
-# image grows by several GB and the host needs the NVIDIA container toolkit.
-# Use RERANKER_BACKEND=torch (fp32 on cuda); int8 is a CPU-only backend.
-torch==2.14.0
-sentence-transformers==5.2.3

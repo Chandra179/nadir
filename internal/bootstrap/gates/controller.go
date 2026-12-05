@@ -14,7 +14,7 @@ import (
 )
 
 // Operation identifies one independently tunable runtime capacity budget.
-// LLM/embedding concurrency is delegated to the Ollama scheduler, so only
+// Hosted model limits are enforced by providers, so only
 // single-writer indexing and destructive mutations are gated here.
 type Operation string
 

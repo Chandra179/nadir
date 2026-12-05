@@ -1,8 +1,7 @@
 import { test, expect, type APIRequestContext } from "@playwright/test";
 
 // This suite deliberately has no API mocks. It is opt-in because it mutates a
-// configured Qdrant collection and needs the real Qdrant, Ollama, any enabled reranker,
-// and (for the PDF case) Docling services.
+// staging Qdrant collection and calls the configured cloud providers.
 const live = process.env.E2E_LIVE === "1";
 
 async function requireReady(request: APIRequestContext) {
@@ -12,7 +11,7 @@ async function requireReady(request: APIRequestContext) {
 
 test.describe("full-stack browser flows", () => {
   test("persists a generated session and replays its completed SSE stream", async ({ page, request }) => {
-    test.skip(!live, "set E2E_LIVE=1 to run against Qdrant and Ollama");
+    test.skip(!live, "set E2E_LIVE=1 to run against Qdrant and hosted inference credentials");
     await requireReady(request);
 
     let sessionID = "";
@@ -61,11 +60,48 @@ test.describe("full-stack browser flows", () => {
     }
   });
 
-  test("indexes a PDF through the real Docling sidecar", async ({ request }) => {
-    test.skip(!live || process.env.E2E_PDF !== "1", "set E2E_LIVE=1 and E2E_PDF=1 with Docling enabled");
+  test("rewrites a follow-up against an indexed staging corpus", async ({ request }) => {
+    test.skip(!live, "set E2E_LIVE=1 with rewriting enabled and the secant corpus indexed");
     await requireReady(request);
 
-    // Small one-page PDF payload. The sidecar, not the browser, owns parsing.
+    const first = await request.post("/api/v1/turns", {
+      data: { query: "Explain the secant method", generate: false, skip_cache: true },
+    });
+    expect(first.status()).toBe(200);
+    const initial = await first.json() as { session_id: string; count: number; error?: string };
+    expect(initial.session_id).toBeTruthy();
+    try {
+      expect(initial.error).toBeUndefined();
+      expect(initial.count).toBeGreaterThan(0);
+      await expect.poll(async () => {
+        const saved = await request.get(`/api/v1/sessions/${encodeURIComponent(initial.session_id)}`);
+        if (!saved.ok()) return 0;
+        const session = await saved.json() as { turns: unknown[] };
+        return session.turns.length;
+      }, { timeout: 15_000 }).toBe(1);
+      const response = await request.post("/api/v1/turns", {
+        data: {
+          query: "When should it stop iterating?",
+          session_id: initial.session_id,
+          generate: false,
+          skip_cache: true,
+        },
+      });
+      expect(response.status()).toBe(200);
+      const followup = await response.json() as { rewritten_query?: string; count: number; error?: string };
+      expect(followup.error).toBeUndefined();
+      expect(followup.rewritten_query).toMatch(/secant/i);
+      expect(followup.count).toBeGreaterThan(0);
+    } finally {
+      await request.delete(`/api/v1/sessions/${encodeURIComponent(initial.session_id)}`);
+    }
+  });
+
+  test("indexes a PDF through the hosted LlamaParse service", async ({ request }) => {
+    test.skip(!live || process.env.E2E_PDF !== "1", "set E2E_LIVE=1 and E2E_PDF=1 with PDF_ENABLED=true");
+    await requireReady(request);
+
+    // Small one-page PDF payload. The API submits it for hosted parsing.
     const pdf = Buffer.from(
       "JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA2MTIgNzkyXSAvUmVzb3VyY2VzIDQgMCBSIC9Db250ZW50cyA1IDAgUiA+PgplbmRvYmoKNCAwIG9iago8PCAvRm9udCA8PCAvRjEgNiAwIFIgPj4gPj4KZW5kb2JqCjUgMCBvYmoKPDwgL0xlbmd0aCA0NCA+PgpzdHJlYW0KQlQKL0YxIDI0IFRmCjEwMCA2MDAgVGQKKE5hZGlyIGxpdmUgdGVzdCkgVGoKRVQKZW5kc3RyZWFtCmVuZG9iago2IDAgb2JqCjw8IC9UeXBlIC9Gb250IC9TdWJ0eXBlIC9UeXBlMSAvQmFzZUZvbnQgL0hlbHZldGljYSA+PgplbmRvYmoKeHJlZgowIDcKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDEwIDAwMDAwIG4gCjAwMDAwMDA2MyAwMDAwMCBuIAowMDAwMDAxMjIgMDAwMDAgbiAKMDAwMDAwMjQxIDAwMDAwIG4gCjAwMDAwMDMxMCAwMDAwMCBuIAowMDAwMDA0MDQgMDAwMDAgbiAKdHJhaWxlcgo8PCAvU2l6ZSA3IC9Sb290IDEgMCBSID4+CnN0YXJ0eHJlZQo0OTkKJSVFT0YK",
       "base64",

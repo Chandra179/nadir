@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
 
 	"nadir/internal/bootstrap/configuration"
 	"nadir/internal/bootstrap/gates"
@@ -13,10 +14,8 @@ import (
 	"nadir/internal/bootstrap/runtime"
 	"nadir/internal/core/conversation/chat"
 	"nadir/internal/core/conversation/generation"
-	"nadir/internal/core/conversation/rewriting"
 	"nadir/internal/edge/http"
-	ollamagenerator "nadir/internal/providers/ollama/generator"
-	ollamarewriter "nadir/internal/providers/ollama/rewriter"
+	"nadir/internal/providers/chatcompletion"
 	qdranthistory "nadir/internal/providers/qdrant/history"
 
 	"log/slog"
@@ -24,6 +23,9 @@ import (
 
 // Server builds and runs the API HTTP process until ctx is cancelled.
 func Server(ctx context.Context, cfg *config.Config) error {
+	if err := cfg.ValidateCloudCredentials(); err != nil {
+		return err
+	}
 	log, err := logger.New(cfg.Middleware.Logger.Level)
 	if err != nil {
 		return fmt.Errorf("create logger: %w", err)
@@ -46,25 +48,12 @@ func Server(ctx context.Context, cfg *config.Config) error {
 		}
 	}()
 
+	answer := cfg.Generator
+	answerClient := chatcompletion.New(answer.Addr, os.Getenv(answer.APIKeyEnv), answer.Model, answer.RequestTimeout, answer.MaxOutputTokens)
 	var gen generation.Generator
-	if cfg.Generator.Enabled {
-		generatorEndpoint := cfg.GeneratorEndpoint()
-		gen = ollamagenerator.NewDependencies(ollamagenerator.DependenciesConfig{
-			Addr:           generatorEndpoint.Addr,
-			Model:          generatorEndpoint.Model,
-			Think:          cfg.Generator.Think,
-			RequestTimeout: cfg.Generator.RequestTimeout,
-			KeepAlive:      cfg.Inference.Ollama.KeepAlive.String(),
-			Options: map[string]any{
-				"temperature": 0,
-				"num_predict": cfg.Generator.MaxOutputTokens,
-				"num_ctx":     cfg.Generator.NumCtx,
-			},
-			Telemetry: graph.Telemetry,
-		})
-		log.Info("LLM generator enabled",
-			slog.String("model", cfg.Generator.Model),
-		)
+	if answer.Enabled {
+		gen = answerClient
+		log.Info("hosted answer generation enabled", slog.String("model", answer.Model))
 	}
 
 	chatConfig := chat.DependenciesConfig{
@@ -72,7 +61,7 @@ func Server(ctx context.Context, cfg *config.Config) error {
 		Generator:            gen,
 		RewriteTurns:         cfg.Rewriter.Turns,
 		MaxContextTokens:     cfg.Chat.MaxContextTokens,
-		ContextWindowTokens:  cfg.Generator.NumCtx,
+		ContextWindowTokens:  cfg.Generator.ContextWindowTokens,
 		ReservedOutputTokens: cfg.Generator.MaxOutputTokens,
 		EventBuffer:          cfg.Chat.EventBuffer,
 		MaxEventLogBytes:     cfg.Chat.MaxEventLogBytes,
@@ -105,7 +94,7 @@ func Server(ctx context.Context, cfg *config.Config) error {
 		h, err := qdranthistory.NewDependencies(qdranthistory.DependenciesConfig{
 			Clients:      graph.Clients,
 			Collection:   cfg.History.Collection,
-			Dimensions:   graph.Embedder.Dimensions(),
+			Dimensions:   1,
 			TurnPageSize: cfg.History.TurnPageSize,
 		})
 		if err != nil {
@@ -121,32 +110,13 @@ func Server(ctx context.Context, cfg *config.Config) error {
 		}
 	}
 
-	// Conversational query rewriting: follow-ups are rewritten into
-	// standalone search queries against the session's recent turns before
-	// retrieval (Rewrite-Retrieve-Read). Skipped when a session has no
-	// prior turns; rewrite failures fall back to the raw query.
-	var chatRewriter rewriting.Rewriter
-	if cfg.Rewriter.Enabled {
-		rewriteEndpoint := cfg.RewriterEndpoint()
-		if rewriteEndpoint.Addr == "" || rewriteEndpoint.Model == "" {
-			log.Warn("rewriter enabled but no Ollama addr/model resolved; follow-ups will not be rewritten",
-				slog.String("addr", rewriteEndpoint.Addr), slog.String("model", rewriteEndpoint.Model))
-		} else {
-			chatRewriter = ollamarewriter.NewDependencies(ollamarewriter.DependenciesConfig{
-				Addr:           rewriteEndpoint.Addr,
-				Model:          rewriteEndpoint.Model,
-				Think:          cfg.Rewriter.Think,
-				RequestTimeout: cfg.Rewriter.RequestTimeout,
-				KeepAlive:      cfg.Inference.Ollama.KeepAlive.String(),
-			})
-			log.Info("conversational query rewriting enabled",
-				slog.String("model", rewriteEndpoint.Model),
-				slog.String("addr", rewriteEndpoint.Addr),
-				slog.Int("turns", cfg.Rewriter.Turns))
-		}
+	rewrite := cfg.Rewriter
+	rewriteClient := chatcompletion.New(rewrite.Addr, os.Getenv(rewrite.APIKeyEnv), rewrite.Model, rewrite.RequestTimeout, 128)
+	if rewrite.Enabled && cfg.History.Enabled {
+		chatConfig.Rewriter = rewriteClient
 	}
+	contextual := cfg.Enrichment.Contextual
 
-	chatConfig.Rewriter = chatRewriter
 	chatService := chat.NewDependencies(chatConfig)
 
 	apiConfig.Chat = chatService
@@ -155,56 +125,25 @@ func Server(ctx context.Context, cfg *config.Config) error {
 			Name:  "qdrant",
 			Probe: readiness.HealthProbe(graph.QdrantHealth),
 		},
-		{
-			Name: "embedding",
-			Probe: func(ctx context.Context) (readiness.Check, error) {
-				result, err := graph.EmbeddingProbe(ctx)
-				return readiness.Check{
-					Model:       result.ConfiguredModel,
-					LoadedModel: result.LoadedModel,
-					Details:     fmt.Sprintf("dimensions=%d", result.Dimensions),
-				}, err
-			},
-		},
-		{
-			Name:     "generator",
-			Probe:    modelReadiness(cfg.Generator.OllamaAddr, cfg.Generator.Model, cfg.HTTP.ReadinessTimeout),
-			Disabled: !cfg.Generator.Enabled,
-		},
-		{
-			Name:     "rewriter",
-			Probe:    modelReadiness(cfg.Rewriter.OllamaAddr, cfg.Rewriter.Model, cfg.HTTP.ReadinessTimeout),
-			Disabled: !cfg.Rewriter.Enabled || !cfg.History.Enabled,
-		},
-		{
-			Name: "reranker",
-			Probe: func(ctx context.Context) (readiness.Check, error) {
-				if graph.RerankerProbe == nil {
-					return readiness.Check{}, nil
-				}
-				result, err := graph.RerankerProbe(ctx)
-				return readiness.Check{
-					Model:       result.ConfiguredModel,
-					LoadedModel: result.LoadedModel,
-					Backend:     result.Backend,
-					Device:      result.Device,
-				}, err
-			},
-			Disabled: graph.RerankerProbe == nil,
-		},
+		{Name: "embedding", Probe: hostedModel(cfg.Embedder.Model,
+			fmt.Sprintf("configured dimensions=%d", cfg.Embedder.Dimensions), graph.EmbeddingProbe)},
+		{Name: "generator", Probe: hostedModel(answer.Model, "", answerClient.Check), Disabled: !answer.Enabled},
+		{Name: "rewriter", Probe: hostedModel(rewrite.Model, "", rewriteClient.Check),
+			Disabled: !rewrite.Enabled || !cfg.History.Enabled},
+		{Name: "contextual_enrichment", Probe: hostedModel(contextual.Model, "", graph.ContextualProbe),
+			Disabled: !contextual.Enabled},
+		{Name: "reranker", Probe: hostedModel(cfg.Reranker.Model, "", graph.RerankerProbe), Disabled: !cfg.Reranker.Enabled},
+		{Name: "pdf", Disabled: !cfg.PDF.Enabled, Probe: readiness.HealthProbe(graph.PDFProbe)},
 	}})
 	apiConfig.Readiness = func(ctx context.Context) api.ReadinessReport {
 		report := readinessChecker.Check(ctx)
 		checks := make(map[string]api.ReadinessCheck, len(report.Checks))
 		for name, check := range report.Checks {
 			checks[name] = api.ReadinessCheck{
-				Ready:       check.Ready,
-				Model:       check.Model,
-				LoadedModel: check.LoadedModel,
-				Backend:     check.Backend,
-				Device:      check.Device,
-				Error:       check.Error,
-				Details:     check.Details,
+				Ready:   check.Ready,
+				Model:   check.Model,
+				Error:   check.Error,
+				Details: check.Details,
 			}
 		}
 		return api.ReadinessReport{Ready: report.Ready, Checks: checks}

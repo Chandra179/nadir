@@ -60,7 +60,7 @@ venv/
 /server
 /gen-qrelsresults/
 
-# Python sidecars (sidecars/)
+# Python bytecode
 __pycache__/
 *.pyc
 

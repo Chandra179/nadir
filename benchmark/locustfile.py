@@ -43,10 +43,11 @@ def configuration(environment) -> Config:
     return config
 
 
-def snapshot(host: str, path: str, timeout: float, *, required=False):
+def snapshot(host: str, path: str, timeout: float, *, required=False, unavailable_status=None):
     try:
-        with requests.get(host.rstrip("/") + path, timeout=min(timeout, 5)) as response:
-            response.raise_for_status()
+        with requests.get(host.rstrip("/") + path, timeout=timeout if required else min(timeout, 5)) as response:
+            if response.status_code != unavailable_status:
+                response.raise_for_status()
             value = response.json()
             if not isinstance(value, dict):
                 raise ValueError("snapshot must be an object")
@@ -73,7 +74,9 @@ def prepare(environment, **kwargs):
                     "process_scope": "metrics describe one target API process"})
         config = configuration(environment)
         environment.benchmark_config = config
-        readiness = snapshot(config.host, "/api/v1/ready", config.timeout, required=True)
+        readiness = snapshot(config.host, "/api/v1/ready", config.timeout, required=True,
+                             unavailable_status=503)
+        run["provenance"]["readiness"] = readiness
         if readiness.get("ready") is not True or readiness.get("error"):
             raise BenchmarkError("API readiness did not confirm ready=true")
         run["provenance"].update({"corpus_before": snapshot(config.host, "/api/v1/documents", config.timeout),

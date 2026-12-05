@@ -18,7 +18,7 @@ func TestRerankerFailureKeepsPrivateDetailsOutOfDiagnostics(t *testing.T) {
 	d := NewDependencies(DependenciesConfig{
 		Embedder: &searchTestEmbedder{},
 		Store:    &searchTestStore{results: []SearchCandidate{{Text: "Evidence", FilePath: "note.md"}}},
-		Reranker: searchTestReranker{err: errors.New("sidecar: " + private)},
+		Reranker: searchTestReranker{err: errors.New("provider: " + private)},
 		Log:      slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
 	result, err := d.Query(context.Background(), Request{Query: private, TopK: 1})
@@ -313,7 +313,7 @@ func TestQueryRerankerFailureKeepsResultsBounded(t *testing.T) {
 	d := NewDependencies(DependenciesConfig{
 		Embedder:         embTestEmbedder{},
 		Store:            st,
-		Reranker:         searchTestReranker{err: errors.New("sidecar unavailable")},
+		Reranker:         searchTestReranker{err: errors.New("provider unavailable")},
 		CandidateMul:     2,
 		MaxTopK:          10,
 		MaxChunksPerFile: 10,

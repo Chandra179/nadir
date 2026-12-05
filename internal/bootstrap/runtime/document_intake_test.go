@@ -22,10 +22,10 @@ func (intakeStore) DeleteDocument(context.Context, string) error {
 	return errors.New("unexpected deletion")
 }
 
-func TestDisabledDoclingSurvivesPDFImportAtRuntimeCompositionSeam(t *testing.T) {
-	converter := documentIntake(config.DoclingConfig{Enabled: false}, nil)
+func TestDisabledPDFIntakeSurvivesPDFImportAtRuntimeCompositionSeam(t *testing.T) {
+	converter := documentIntake(config.PDFConfig{Enabled: false})
 	if converter != nil {
-		t.Fatal("disabled Docling became a non-nil interface; a PDF upload would panic in its worker")
+		t.Fatal("disabled PDF intake became a non-nil interface; a PDF upload would panic in its worker")
 	}
 	ingest := indexing.NewDependencies(indexing.DependenciesConfig{Store: intakeStore{}, DocumentConverter: converter})
 	result, err := ingest.Run(context.Background(), []indexing.UploadFile{{Name: "disabled.pdf", Data: []byte("pdf")}}, indexing.RunOptions{})

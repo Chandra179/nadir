@@ -66,7 +66,8 @@ class RagasTests(unittest.IsolatedAsyncioTestCase):
                 "model": "test", "choices": [{"index": 0,
                     "message": {"role": "assistant", "content": '{"statements": []}'}, "finish_reason": "stop"}]})
         sample = {"user_input": "q", "response": "a", "reference": "r", "admitted_contexts": ["context"], "retrieved_contexts": ["context"]}
-        judge = RagasJudge(JudgeConfig("http://local/v1", "test"), transport=httpx.MockTransport(handler))
+        with patch.dict(os.environ, {"EVAL_TEST_KEY": "fake"}):
+            judge = RagasJudge(JudgeConfig("https://judge.example/v1", "test", "EVAL_TEST_KEY"), transport=httpx.MockTransport(handler))
         try:
             self.assertTrue(math.isnan(await judge.score("faithfulness", sample)))
             with self.assertRaises(Exception):

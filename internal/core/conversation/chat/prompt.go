@@ -94,7 +94,7 @@ func BuildPromptWithBudget(query string, chunks []search.Chunk, budget PromptBud
 	}
 	suffix := promptSuffix(query, reference)
 	if budget.ContextWindowTokens > 0 {
-		// Ollama adds a model-specific chat template outside the prompt.
+		// The provider adds a model-specific chat template outside the prompt.
 		const templateAllowance = 64
 		available := budget.ContextWindowTokens - reserved - templateAllowance - estimateTokens(promptInstructions+suffix)
 		if available < 0 {

@@ -22,6 +22,10 @@ uv pip compile --python 3.12 eval/requirements.in -o eval/requirements.lock
 ```
 The compatibility pin retains the legacy module imported by Ragas 0.4.3.
 
+Export the hosted credentials in the shell running Ragas. If you keep them in
+the repository's `.env`, load it from the repository root with
+`set -a; . ./.env; set +a`.
+
 Supply a UTF-8 JSON array for the **current indexed corpus**:
 
 ```json
@@ -46,9 +50,11 @@ uses its native transformations, knowledge graph, personas and eligible query
 synthesizers. It contacts the explicitly configured model services, without
 contacting Nadir or ingesting documents. The supplied Markdown corpus is in
 [`samples/`](samples/); its contents are source inputs, not reviewed answers.
+The Nadir sample describes a historical deployment. See the [main README](../README.md)
+for current setup.
 
 ```bash
-make eval-generate ARGS="--documents eval/samples --generator-base-url http://127.0.0.1:11435/v1 --generator-model phi4-mini:latest --generator-temperature 0.7 --generator-top-p 0.8 --embedding-base-url http://127.0.0.1:11435/v1 --embedding-model embeddinggemma-300m-q8:latest --ollama-gpu-only"
+make eval-generate ARGS="--documents eval/samples --size 2"
 
 # Hosted-compatible services: separate explicit models and environment credentials
 .local/eval/venv/bin/python -m eval generate \
@@ -59,25 +65,17 @@ make eval-generate ARGS="--documents eval/samples --generator-base-url http://12
   --embedding-model your-embedder --embedding-api-key-env EVAL_EMBEDDING_KEY
 ```
 
-Both endpoint/model pairs are required. Credentials never inherit the judge's
-configuration. Only credential environment variable names enter reports. Defaults
-are `--size 40 --seed 42 --timeout 300 --run-timeout 7200`, with one worker.
+Both hosted endpoint/model pairs can be overridden. The judge has independent
+credentials. Only credential variable names enter reports. Defaults are `--size 40 --seed 42 --timeout 300 --run-timeout 7200`, with one worker.
 `--workers` changes native Ragas concurrency; the default remains one.
 `--generator-max-output-tokens` defaults to 4,096 for complete structured
 generation responses; it configures the native Ragas model factory. Increase
 it deliberately if a response is truncated, within the model's context budget.
-`--generator-temperature` optionally sets the model's sampling temperature;
-omitting it preserves the Ragas factory default. For Qwen, explicitly
-select temperature 0.7 and `--generator-top-p 0.8`, following its
-[non-thinking model guidance](https://huggingface.co/Qwen/Qwen3.5-4B/blob/main/README.md).
-These settings reduced repetitive responses in local checks, but the installed
-Qwen model still failed a native entity-extraction prompt. Phi passed that prompt
-and a three-question pilot on October 7; the example uses the explicitly selected
-Phi model. These are model inference settings, not custom prompts.
-Omitting `--generator-top-p` preserves Ragas's default of 0.1, which produced
-repetitive lists and output-budget failures with the installed Qwen model.
+Use `--generator-temperature` and `--generator-top-p` to override the Ragas
+sampling defaults. Validate changes on a small set before generating a full
+draft.
 `--generator-reasoning-effort` forwards the explicit effort to the model factory;
-use `none` for the selected Ollama Qwen model. Seeded sampling does not guarantee
+the default `none` is supported by Groq’s Qwen model. Seeded sampling does not guarantee
 identical responses across model services or framework execution order.
 
 Markdown is discovered recursively in sorted order and snapshotted with SHA-256
@@ -95,35 +93,10 @@ multi-hop abstract and multi-hop specific synthesizers. Ineligible types are
 omitted by the framework. Native rounding may produce 42 samples for a target of
 40. Framework prompts and algorithms remain unchanged; a service must provide
 enough context for its full structured prompts and configured output budget.
-For local generation, start a temporary Ollama service with
-8K context, Flash Attention, a quantized cache and one parallel request. For
-Linux models already installed by the system service:
-
-```bash
-OLLAMA_HOST=127.0.0.1:11435 \
-OLLAMA_MODELS=/usr/share/ollama/.ollama/models \
-OLLAMA_CONTEXT_LENGTH=8192 OLLAMA_FLASH_ATTENTION=1 \
-OLLAMA_KV_CACHE_TYPE=q8_0 OLLAMA_NUM_PARALLEL=1 ollama serve
-```
-
-Point both generation roles at `http://127.0.0.1:11435/v1` and stop this
-temporary service afterward. Use the actual installed model directory on other
-systems. The
-OpenAI-compatible request does not set Ollama's context size. Adjust context
-only after checking that complete native prompts and responses fit.
-
-For GPU-only local inference, add `--ollama-gpu-only`. The evaluator preloads a
-missing model with an empty native request and checks `/api/ps` before and after
-each inference request. Every resident model must report its full allocation in
-VRAM; missing models, unknown placement or CPU fallback fail the run. Placement,
-model digests, actual contexts, request counts and timings enter provenance.
-On a 6 GB GPU, Qwen and embeddings may need to run in separate stages, with
-Ollama unloading one to load the other. Python and report processing still use
-CPU. Increase parallelism only after verifying full GPU placement and measuring
-completed-request throughput; more parallel requests require more memory.
-Ollama 0.18.2 explicitly forces one slot for the installed `qwen35` backend,
-even with `OLLAMA_NUM_PARALLEL=2`. Check runner logs for the effective setting;
-the environment variable alone does not establish concurrent inference.
+Generation defaults to Groq Qwen 3.8 27B with reasoning disabled and Cloudflare
+BGE-M3 using the OpenAI-compatible embeddings endpoint. Export `GROQ_API_KEY`,
+`CLOUDFLARE_ACCOUNT_ID`, and `CLOUDFLARE_API_TOKEN`. Start with a small corpus and
+one worker to stay within hosted quotas.
 
 `--cache-dir /absolute/path/cache` optionally enables Ragas's native disk cache
 for successful model responses. This avoids repeating completed preparation
@@ -176,8 +149,8 @@ the same questions and indexed source versions.
 # Input checks only; no service requests
 .local/eval/venv/bin/python -m eval validate --dataset /absolute/path/questions.json
 
-# Complete local run, explicitly selecting the installed judge
-make eval ARGS="--host http://127.0.0.1:8200 --dataset /absolute/path/questions.json --judge-base-url http://127.0.0.1:11434/v1 --judge-model qwen3.5:4b --judge-reasoning-effort none"
+# Complete run using the hosted judge
+make eval ARGS="--host http://127.0.0.1:8200 --dataset /absolute/path/questions.json"
 
 # Save answers first; no judge required
 .local/eval/venv/bin/python -m eval collect \
@@ -192,17 +165,11 @@ make eval ARGS="--host http://127.0.0.1:8200 --dataset /absolute/path/questions.
 
 `python -m eval run` is the full command behind `make eval`. Explicit API host,
 dataset and judge endpoint/model are required where applicable. Credentials are
-read from the named environment variable; only its name enters reports. Local
-services accepting no credentials receive a placeholder key. No endpoint/model
-fallback occurs. Only OpenAI-compatible chat-completion endpoints are supported.
+read from the named environment variable; only its name enters reports.
+The judge uses an authenticated OpenAI-compatible chat endpoint.
 
-`--judge-reasoning-effort` explicitly forwards the chosen endpoint's supported
-effort to Ragas's model factory. Omit it to retain the endpoint's default. For
-Ollama Qwen, the example selects `none` to keep the framework's bounded output
-available for structured judgments; default thinking can exhaust that budget
-before returning JSON. This option changes model inference settings, preserving
-Ragas prompts and metric algorithms. Ollama documents the compatibility mapping
-in its [OpenAI-compatible API](https://docs.ollama.com/api/openai-compatibility).
+`--judge-reasoning-effort` forwards the selected endpoint’s effort to Ragas.
+The default judge is `openai/gpt-oss-120b` on Groq with `low` reasoning effort.
 
 Defaults: top-k 5, one repetition, sequential samples and metrics, 120 seconds
 per complete API workflow and 300 seconds per metric. Override with `--top-k`,

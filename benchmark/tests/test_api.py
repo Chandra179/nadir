@@ -46,12 +46,17 @@ class StubAPI:
             return [raw]
 
         if path == "/api/v1/ready":
-            return response({"ready": self.ready}, "200 OK" if self.ready else "503 Unavailable")
+            return response({"ready": self.ready, "checks": {"embedding": {
+                "ready": self.ready, "model": "@cf/google/embeddinggemma-2",
+            }}}, "200 OK" if self.ready else "503 Unavailable")
         if path == "/debug/metrics":
             return response({"operations": [{"operation": "turn", "count": len(self.records)}], "gauges": {}})
         if path == "/api/v1/documents":
             if method == "POST":
-                return response({"processed": int(not self.fail_upload), "skipped": 0, "failed": int(self.fail_upload)})
+                return response({"processed": int(not self.fail_upload), "skipped": 0,
+                                 "failed": int(self.fail_upload), "files": [
+                                     {"error": "provider quota or rate limit reached (HTTP 429)"}
+                                 ] if self.fail_upload else []})
             return response({"count": 1, "documents": [{"file_path": "fixture.md", "source_sha": "fixture-hash"}]})
         if path == "/api/v1/turns" and method == "POST":
             request = json.loads(body)
@@ -234,6 +239,8 @@ class ApiTests(unittest.TestCase):
             self.stub.fail_upload = True
             user.workload()
             self.assertEqual(user.environment.stats.get("upload", "WORKFLOW").num_failures, 1)
+            self.assertTrue(any("provider quota or rate limit reached" in str(error.error)
+                                for error in user.environment.stats.errors.values()))
 
     def test_errors_cancel_unfinished_turns_and_cleanup_history(self):
         for query in ["http-error", "api-error", "generate-error", "stream-error", "gap", "no-done", "no-answer", "timeout"]:

@@ -14,7 +14,7 @@ from locust.html import get_html_report
 from locust.stats import PERCENTILES_TO_REPORT, StatsCSV, StatsCSVFileWriter
 
 
-from eval.report import now, git_metadata, validate_report, write_report
+from eval.report import now, git_metadata, write_report
 
 
 def save(environment):

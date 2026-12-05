@@ -6,7 +6,7 @@ COPY . .
 RUN go build -o /nadir ./cmd/api
 
 FROM docker.io/library/alpine:3.24
-RUN apk add --no-cache curl
+RUN apk add --no-cache ca-certificates curl
 WORKDIR /app
 COPY --from=builder /nadir /app/nadir
 COPY internal/bootstrap/configuration/config.yaml /app/internal/bootstrap/configuration/config.yaml

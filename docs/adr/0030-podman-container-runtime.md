@@ -64,4 +64,5 @@ plain CDI device name.
 The Python API/sidecar benchmark scripts were retired after a verified backup.
 API performance now uses the [Locust suite](../../benchmark/README.md), which
 records available API process metrics. It does not sample container RSS/VRAM.
-The Podman build and deployment decisions above remain in effect.
+Podman remains the container runtime. The current [Compose deployment](../../deploy/compose/README.md)
+runs only the API and connects to hosted Qdrant and inference services.

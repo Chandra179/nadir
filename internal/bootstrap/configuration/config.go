@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"net"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -26,7 +27,6 @@ type Config struct {
 	Chunker       ChunkerConfig       `yaml:"chunker"`
 	Search        SearchConfig        `yaml:"search"`
 	Reranker      RerankerConfig      `yaml:"reranker"`
-	Inference     InferenceConfig     `yaml:"inference"`
 	Gates         GatesConfig         `yaml:"gates"`
 	SemanticCache SemanticCacheConfig `yaml:"semantic_cache"`
 	Generator     GeneratorConfig     `yaml:"generator"`
@@ -34,7 +34,7 @@ type Config struct {
 	Rewriter      RewriterConfig      `yaml:"rewriter"`
 	History       HistoryConfig       `yaml:"history"`
 	Enrichment    EnrichmentConfig    `yaml:"enrichment"`
-	Docling       DoclingConfig       `yaml:"docling"`
+	PDF           PDFConfig           `yaml:"pdf"`
 }
 
 // ChatConfig tunes the chat use-case (ADR 0006): prompt assembly and the
@@ -90,23 +90,17 @@ const (
 	DocumentsModeMirror     = "mirror"
 )
 
-// DoclingConfig controls optional PDF document intake through the Docling
-// sidecar. The sidecar is not needed for Markdown-only deployments.
-type DoclingConfig struct {
+// PDFConfig controls optional PDF document intake through LlamaParse.
+type PDFConfig struct {
+	APIKeyEnv      string        `yaml:"api_key_env"`
 	Enabled        bool          `yaml:"enabled"`
 	Addr           string        `yaml:"addr"`
 	RequestTimeout time.Duration `yaml:"request_timeout"`
 }
 
-// OllamaEndpoint is the configured address/model pair for one LLM role.
-type OllamaEndpoint struct {
-	Addr  string
-	Model string
-}
-
 // QdrantConfig identifies the Qdrant collection and retrieval defaults.
 type QdrantConfig struct {
-	Addr        string `yaml:"addr"`
+	URL         string `yaml:"url"`
 	Collection  string `yaml:"collection"`
 	TopK        int    `yaml:"top_k"`
 	PrefetchMul int    `yaml:"prefetch_mul"` // store-level candidate multiplier for hybrid search legs (default 5)
@@ -123,19 +117,14 @@ type QdrantConfig struct {
 
 // EmbedderConfig selects the embedding provider and vector contract.
 type EmbedderConfig struct {
-	Provider   string `yaml:"provider"`
-	Model      string `yaml:"model"`
-	APIKey     string `yaml:"api_key"`
-	OllamaAddr string `yaml:"ollama_addr"`
-	Dimensions int    `yaml:"dimensions"`
-	// NumGPU leaves Ollama placement unspecified when nil. Zero keeps the
-	// embedder on CPU; -1 delegates GPU layer selection to Ollama.
-	NumGPU         *int          `yaml:"num_gpu"`
+	Addr           string        `yaml:"addr"`
+	APIKeyEnv      string        `yaml:"api_key_env"`
+	Model          string        `yaml:"model"`
+	Dimensions     int           `yaml:"dimensions"`
 	RequestTimeout time.Duration `yaml:"request_timeout"`
-	QueryPrefix    string        `yaml:"query_prefix"`    // prepended to search queries (e.g. "search_query: " for nomic-embed-text)
-	DocumentPrefix string        `yaml:"document_prefix"` // prepended to chunks at ingest (e.g. "search_document: ")
-	// MaxInputChars rune-clamps the dense embed input at ingest so chunks
-	// past the model context are truncated deliberately, not silently.
+	QueryPrefix    string        `yaml:"query_prefix"`
+	DocumentPrefix string        `yaml:"document_prefix"`
+	// MaxInputChars bounds the dense model input while lexical search keeps the full chunk.
 	MaxInputChars int `yaml:"max_input_chars"`
 }
 
@@ -198,26 +187,20 @@ type FusionProfileConfig struct {
 
 // RerankerConfig controls the optional cross-encoder reranker Adapter.
 type RerankerConfig struct {
+	MaxConcurrent           int           `yaml:"max_concurrent"`
+	QueueTimeout            time.Duration `yaml:"queue_timeout"`
+	APIKeyEnv               string        `yaml:"api_key_env"`
 	Enabled                 bool          `yaml:"enabled"`
-	Addr                    string        `yaml:"addr"`                      // sidecar addr, e.g. http://localhost:5002
-	Model                   string        `yaml:"model"`                     // cross-encoder the sidecar loads (RERANKER_MODEL; default BAAI/bge-reranker-v2-m3)
+	Addr                    string        `yaml:"addr"`                      // Workers AI base URL
+	Model                   string        `yaml:"model"`                     // hosted cross-encoder model
 	CandidateMul            int           `yaml:"candidate_mul"`             // fetch topK*candidate_mul before reranking (default 3)
-	RequestTimeout          time.Duration `yaml:"request_timeout"`           // timeout for one sidecar request
+	RequestTimeout          time.Duration `yaml:"request_timeout"`           // timeout for one hosted reranking request
 	AdaptiveEnabled         bool          `yaml:"adaptive_enabled"`          // invoke the reranker only for low-confidence hybrid results
 	AdaptiveMarginThreshold float32       `yaml:"adaptive_margin_threshold"` // relative fused top-result margin below which reranking is required
 }
 
-// InferenceConfig defines the local model resource profile. It is process-local
-// capacity policy; it does not coordinate multiple API instances.
-type InferenceConfig struct {
-	Profile  string                 `yaml:"profile"`
-	Ollama   OllamaResourceConfig   `yaml:"ollama"`
-	Reranker RerankerResourceConfig `yaml:"reranker"`
-}
-
 // GatesConfig defines process-wide backpressure budgets for single-writer
-// indexing and destructive mutations. LLM and embedding concurrency is
-// delegated to the Ollama scheduler plus per-role request timeouts.
+// indexing and destructive mutations.
 type GatesConfig struct {
 	Indexing    GateOperationConfig `yaml:"indexing"`
 	Destructive GateOperationConfig `yaml:"destructive"`
@@ -227,22 +210,6 @@ type GatesConfig struct {
 type GateOperationConfig struct {
 	MaxConcurrent int           `yaml:"max_concurrent"`
 	QueueTimeout  time.Duration `yaml:"queue_timeout"`
-}
-
-// OllamaResourceConfig holds the shared Ollama process settings. Concurrency
-// is owned by the Ollama scheduler (OLLAMA_NUM_PARALLEL) plus per-role
-// request timeouts, not by a client-side gate.
-type OllamaResourceConfig struct {
-	KeepAlive time.Duration `yaml:"keep_alive"`
-}
-
-// RerankerResourceConfig controls the separate reranker process and its
-// explicit device/backend policy.
-type RerankerResourceConfig struct {
-	MaxConcurrent int           `yaml:"max_concurrent"`
-	QueueTimeout  time.Duration `yaml:"queue_timeout"`
-	Device        string        `yaml:"device"`
-	Backend       string        `yaml:"backend"`
 }
 
 // SemanticCacheConfig controls persistence and matching for cached searches.
@@ -255,16 +222,13 @@ type SemanticCacheConfig struct {
 
 // GeneratorConfig controls the optional answer-generation LLM.
 type GeneratorConfig struct {
-	Enabled         bool          `yaml:"enabled"`
-	OllamaAddr      string        `yaml:"ollama_addr"`
-	Model           string        `yaml:"model"` // explicitly selected Ollama answer model
-	Think           *bool         `yaml:"think"` // nil uses the model default; false reserves the output budget for answers
-	RequestTimeout  time.Duration `yaml:"request_timeout"`
-	MaxOutputTokens int           `yaml:"max_output_tokens"`
-	// NumCtx pins the Ollama context window so the assembled prompt
-	// (instructions + context budget + question) plus the output never
-	// silently truncate against the model's default window.
-	NumCtx int `yaml:"num_ctx"`
+	Enabled             bool          `yaml:"enabled"`
+	Addr                string        `yaml:"addr"`
+	APIKeyEnv           string        `yaml:"api_key_env"`
+	Model               string        `yaml:"model"`
+	RequestTimeout      time.Duration `yaml:"request_timeout"`
+	MaxOutputTokens     int           `yaml:"max_output_tokens"`
+	ContextWindowTokens int           `yaml:"context_window_tokens"`
 }
 
 // HistoryConfig persists chat sessions/turns to a dedicated Qdrant
@@ -282,12 +246,12 @@ type HistoryConfig struct {
 // against the session's last N turns. Skipped on the first turn; failures
 // fall back to the raw query.
 type RewriterConfig struct {
+	APIKeyEnv      string        `yaml:"api_key_env"`
 	Enabled        bool          `yaml:"enabled"`
 	Turns          int           `yaml:"turns"` // prior turns fed to the rewriter (default 4)
 	RequestTimeout time.Duration `yaml:"request_timeout"`
-	OllamaAddr     string        `yaml:"ollama_addr"`
+	Addr           string        `yaml:"addr"`
 	Model          string        `yaml:"model"`
-	Think          *bool         `yaml:"think"`
 }
 
 // EnrichmentConfig controls index-time LLM enrichment. It costs one-time
@@ -302,10 +266,10 @@ type EnrichmentConfig struct {
 // LLM-written situational summary is prepended to each chunk before it is
 // embedded/indexed.
 type ContextualConfig struct {
-	Enabled    bool   `yaml:"enabled"`
-	OllamaAddr string `yaml:"ollama_addr"`
-	Model      string `yaml:"model"`
-	Think      *bool  `yaml:"think"`
+	APIKeyEnv string `yaml:"api_key_env"`
+	Enabled   bool   `yaml:"enabled"`
+	Addr      string `yaml:"addr"`
+	Model     string `yaml:"model"`
 }
 
 // DefaultPath is the shipped YAML configuration, relative to the repository
@@ -339,7 +303,20 @@ func Load(path string) (*Config, error) {
 // applyEnv overrides config fields from environment variables.
 // Env vars take precedence over config.yaml values.
 func (c *Config) applyEnv() error {
-	c.envStr(&c.Qdrant.Addr, "QDRANT_ADDR")
+	for _, env := range []string{
+		"OLLAMA_ADDR", "HOST_OLLAMA_ADDR", "EMBEDDER_API_KEY", "EMBEDDER_NUM_GPU",
+		"INFERENCE_PROFILE", "INFERENCE_OLLAMA_KEEP_ALIVE", "GENERATOR_THINK",
+		"GENERATOR_NUM_CTX", "REWRITE_THINK", "CONTEXTUAL_THINK", "RERANKER_DEVICE",
+		"RERANKER_BACKEND", "RERANKER_GPU", "RERANKER_PORT", "RERANKER_MAX_LENGTH",
+		"RERANKER_TRUST_REMOTE_CODE", "HOST_RERANKER_ADDR", "DOCLING_ENABLED",
+		"DOCLING_ADDR", "DOCLING_PORT", "HOST_DOCLING_ADDR",
+	} {
+		if _, exists := os.LookupEnv(env); exists {
+			return fmt.Errorf("config: %s was removed; use the hosted inference settings", env)
+		}
+	}
+
+	c.envStr(&c.Qdrant.URL, "QDRANT_URL")
 	if err := c.envBool(&c.Profiling.Enabled, "PROFILING_ENABLED"); err != nil {
 		return err
 	}
@@ -359,33 +336,45 @@ func (c *Config) applyEnv() error {
 			return err
 		}
 	}
-	c.envStr(&c.Embedder.OllamaAddr, "OLLAMA_ADDR")
+	for _, setting := range []struct {
+		dst *time.Duration
+		env string
+	}{
+		{&c.Embedder.RequestTimeout, "EMBEDDER_REQUEST_TIMEOUT"},
+		{&c.Generator.RequestTimeout, "GENERATOR_REQUEST_TIMEOUT"},
+		{&c.Rewriter.RequestTimeout, "REWRITE_REQUEST_TIMEOUT"},
+		{&c.Enrichment.RequestTimeout, "CONTEXTUAL_REQUEST_TIMEOUT"},
+		{&c.Reranker.RequestTimeout, "RERANKER_REQUEST_TIMEOUT"},
+		{&c.PDF.RequestTimeout, "PDF_REQUEST_TIMEOUT"},
+	} {
+		if err := c.envDuration(setting.dst, setting.env); err != nil {
+			return err
+		}
+	}
+	if err := c.envBool(&c.Generator.Enabled, "GENERATOR_ENABLED"); err != nil {
+		return err
+	}
+
+	c.envStr(&c.Embedder.Addr, "EMBEDDER_ADDR")
 	c.envStr(&c.Embedder.Model, "EMBEDDER_MODEL")
-	c.envStr(&c.Embedder.APIKey, "EMBEDDER_API_KEY")
+	c.envStr(&c.Embedder.APIKeyEnv, "EMBEDDER_API_KEY_ENV")
 	if err := c.envInt(&c.Embedder.Dimensions, "EMBEDDER_DIMENSIONS"); err != nil {
 		return err
 	}
-	if os.Getenv("EMBEDDER_NUM_GPU") != "" {
-		var layers int
-		if err := c.envInt(&layers, "EMBEDDER_NUM_GPU"); err != nil {
-			return err
-		}
-		c.Embedder.NumGPU = &layers
-	}
+
 	c.envStr(&c.Embedder.QueryPrefix, "EMBEDDER_QUERY_PREFIX")
 	c.envStr(&c.Embedder.DocumentPrefix, "EMBEDDER_DOCUMENT_PREFIX")
 	if err := c.envInt(&c.Embedder.MaxInputChars, "EMBEDDER_MAX_INPUT_CHARS"); err != nil {
 		return err
 	}
-	c.envStr(&c.Generator.OllamaAddr, "GENERATOR_ADDR")
+	c.envStr(&c.Generator.Addr, "GENERATOR_ADDR")
+	c.envStr(&c.Generator.APIKeyEnv, "GENERATOR_API_KEY_ENV")
 	c.envStr(&c.Generator.Model, "GENERATOR_MODEL")
-	if err := c.envOptionalBool(&c.Generator.Think, "GENERATOR_THINK"); err != nil {
-		return err
-	}
+
 	if err := c.envInt(&c.Generator.MaxOutputTokens, "GENERATOR_MAX_OUTPUT_TOKENS"); err != nil {
 		return err
 	}
-	if err := c.envInt(&c.Generator.NumCtx, "GENERATOR_NUM_CTX"); err != nil {
+	if err := c.envInt(&c.Generator.ContextWindowTokens, "GENERATOR_CONTEXT_WINDOW_TOKENS"); err != nil {
 		return err
 	}
 	c.envCSV(&c.Documents.Paths, "DOCUMENTS_PATHS")
@@ -416,6 +405,7 @@ func (c *Config) applyEnv() error {
 		return err
 	}
 	c.envStr(&c.Reranker.Addr, "RERANKER_ADDR")
+	c.envStr(&c.Reranker.APIKeyEnv, "RERANKER_API_KEY_ENV")
 	if err := c.envBool(&c.Reranker.Enabled, "RERANKER_ENABLED"); err != nil {
 		return err
 	}
@@ -426,22 +416,19 @@ func (c *Config) applyEnv() error {
 	if err := c.envFloat32(&c.Reranker.AdaptiveMarginThreshold, "RERANKER_ADAPTIVE_MARGIN_THRESHOLD"); err != nil {
 		return err
 	}
-	c.envStr(&c.Inference.Reranker.Device, "RERANKER_DEVICE")
-	c.envStr(&c.Inference.Reranker.Backend, "RERANKER_BACKEND")
-	if err := c.envInt(&c.Inference.Reranker.MaxConcurrent, "RERANKER_MAX_CONCURRENT"); err != nil {
+
+	if err := c.envInt(&c.Reranker.MaxConcurrent, "RERANKER_MAX_CONCURRENT"); err != nil {
 		return err
 	}
-	if err := c.envDuration(&c.Inference.Reranker.QueueTimeout, "RERANKER_QUEUE_TIMEOUT"); err != nil {
+	if err := c.envDuration(&c.Reranker.QueueTimeout, "RERANKER_QUEUE_TIMEOUT"); err != nil {
 		return err
 	}
-	c.envStr(&c.Inference.Profile, "INFERENCE_PROFILE")
-	if err := c.envDuration(&c.Inference.Ollama.KeepAlive, "INFERENCE_OLLAMA_KEEP_ALIVE"); err != nil {
-		return err
-	}
+
 	if err := c.applyGatesEnv(); err != nil {
 		return err
 	}
 	c.envStr(&c.Middleware.Logger.Level, "LOGGER_LEVEL")
+	c.envStr(&c.SemanticCache.Collection, "SEMANTIC_CACHE_COLLECTION")
 	if err := c.envFloat32(&c.SemanticCache.Threshold, "SEMANTIC_CACHE_THRESHOLD"); err != nil {
 		return err
 	}
@@ -458,26 +445,25 @@ func (c *Config) applyEnv() error {
 	if err := c.envBool(&c.Enrichment.Contextual.Enabled, "CONTEXTUAL_ENABLED"); err != nil {
 		return err
 	}
-	c.envStr(&c.Enrichment.Contextual.OllamaAddr, "CONTEXTUAL_ADDR")
+	c.envStr(&c.Enrichment.Contextual.Addr, "CONTEXTUAL_ADDR")
+	c.envStr(&c.Enrichment.Contextual.APIKeyEnv, "CONTEXTUAL_API_KEY_ENV")
 	c.envStr(&c.Enrichment.Contextual.Model, "CONTEXTUAL_MODEL")
-	if err := c.envOptionalBool(&c.Enrichment.Contextual.Think, "CONTEXTUAL_THINK"); err != nil {
-		return err
-	}
+
 	if err := c.envBool(&c.Rewriter.Enabled, "REWRITE_ENABLED"); err != nil {
 		return err
 	}
-	c.envStr(&c.Rewriter.OllamaAddr, "REWRITE_ADDR")
+	c.envStr(&c.Rewriter.Addr, "REWRITE_ADDR")
+	c.envStr(&c.Rewriter.APIKeyEnv, "REWRITE_API_KEY_ENV")
 	c.envStr(&c.Rewriter.Model, "REWRITE_MODEL")
-	if err := c.envOptionalBool(&c.Rewriter.Think, "REWRITE_THINK"); err != nil {
-		return err
-	}
+
 	if err := c.envInt(&c.Rewriter.Turns, "REWRITE_TURNS"); err != nil {
 		return err
 	}
-	if err := c.envBool(&c.Docling.Enabled, "DOCLING_ENABLED"); err != nil {
+	if err := c.envBool(&c.PDF.Enabled, "PDF_ENABLED"); err != nil {
 		return err
 	}
-	c.envStr(&c.Docling.Addr, "DOCLING_ADDR")
+	c.envStr(&c.PDF.Addr, "PDF_ADDR")
+	c.envStr(&c.PDF.APIKeyEnv, "PDF_API_KEY_ENV")
 	return nil
 }
 
@@ -500,18 +486,6 @@ func (c *Config) applyGatesEnv() error {
 	return nil
 }
 
-func (c Config) GeneratorEndpoint() OllamaEndpoint {
-	return OllamaEndpoint{Addr: c.Generator.OllamaAddr, Model: c.Generator.Model}
-}
-
-func (c Config) RewriterEndpoint() OllamaEndpoint {
-	return OllamaEndpoint{Addr: c.Rewriter.OllamaAddr, Model: c.Rewriter.Model}
-}
-
-func (c Config) ContextualEndpoint() OllamaEndpoint {
-	return OllamaEndpoint{Addr: c.Enrichment.Contextual.OllamaAddr, Model: c.Enrichment.Contextual.Model}
-}
-
 func (c *Config) envStr(dst *string, env string) {
 	if v := os.Getenv(env); v != "" {
 		*dst = v
@@ -529,18 +503,6 @@ func (c *Config) envBool(dst *bool, env string) error {
 			return fmt.Errorf("config: %s must be one of true, false, 1, or 0", env)
 		}
 	}
-	return nil
-}
-
-func (c *Config) envOptionalBool(dst **bool, env string) error {
-	if os.Getenv(env) == "" {
-		return nil
-	}
-	var value bool
-	if err := c.envBool(&value, env); err != nil {
-		return err
-	}
-	*dst = &value
 	return nil
 }
 
@@ -675,24 +637,14 @@ func (c *Config) applyDefaults() {
 	if c.Reranker.AdaptiveMarginThreshold <= 0 {
 		c.Reranker.AdaptiveMarginThreshold = 0.01
 	}
-	if strings.TrimSpace(c.Inference.Profile) == "" {
-		c.Inference.Profile = "local"
+
+	if c.Reranker.MaxConcurrent == 0 {
+		c.Reranker.MaxConcurrent = 1
 	}
-	if c.Inference.Ollama.KeepAlive == 0 {
-		c.Inference.Ollama.KeepAlive = 5 * time.Minute
+	if c.Reranker.QueueTimeout == 0 {
+		c.Reranker.QueueTimeout = 30 * time.Second
 	}
-	if c.Inference.Reranker.MaxConcurrent == 0 {
-		c.Inference.Reranker.MaxConcurrent = 1
-	}
-	if c.Inference.Reranker.QueueTimeout == 0 {
-		c.Inference.Reranker.QueueTimeout = 30 * time.Second
-	}
-	if strings.TrimSpace(c.Inference.Reranker.Device) == "" {
-		c.Inference.Reranker.Device = "cpu"
-	}
-	if strings.TrimSpace(c.Inference.Reranker.Backend) == "" {
-		c.Inference.Reranker.Backend = "torch"
-	}
+
 	if c.Gates.Indexing.MaxConcurrent == 0 {
 		c.Gates.Indexing.MaxConcurrent = 1
 	}
@@ -741,8 +693,8 @@ func (c *Config) applyDefaults() {
 	if c.Generator.MaxOutputTokens <= 0 {
 		c.Generator.MaxOutputTokens = 512
 	}
-	if c.Generator.NumCtx <= 0 {
-		c.Generator.NumCtx = 4096
+	if c.Generator.ContextWindowTokens <= 0 {
+		c.Generator.ContextWindowTokens = 4096
 	}
 	if c.Rewriter.Enabled && c.Rewriter.Turns <= 0 {
 		c.Rewriter.Turns = 4
@@ -750,8 +702,8 @@ func (c *Config) applyDefaults() {
 	if c.Rewriter.RequestTimeout <= 0 {
 		c.Rewriter.RequestTimeout = 8 * time.Second
 	}
-	if c.Docling.RequestTimeout <= 0 {
-		c.Docling.RequestTimeout = 120 * time.Second
+	if c.PDF.RequestTimeout <= 0 {
+		c.PDF.RequestTimeout = 120 * time.Second
 	}
 }
 
@@ -769,20 +721,24 @@ func (c *Config) Validate() error {
 	default:
 		return fmt.Errorf("config: documents.mode must be upload-only or mirror")
 	}
-	if c.Embedder.Model == "" {
-		return fmt.Errorf("config: embedder.model must not be empty")
+	for _, role := range c.cloudRoles() {
+		if !role.enabled {
+			continue
+		}
+		if err := validateCloudEndpoint(role.name, role.addr, role.keyEnv); err != nil {
+			return err
+		}
+		if role.requiresModel && strings.TrimSpace(role.model) == "" {
+			return fmt.Errorf("config: %s.model must not be empty", role.name)
+		}
 	}
-	if strings.EqualFold(c.Embedder.Provider, "ollama") && strings.TrimSpace(c.Embedder.OllamaAddr) == "" {
-		return fmt.Errorf("config: embedder.ollama_addr must not be empty for the ollama provider")
-	}
+
 	if c.Embedder.Dimensions <= 0 {
 		return fmt.Errorf("config: embedder.dimensions must be > 0")
 	}
-	if c.Embedder.NumGPU != nil && *c.Embedder.NumGPU < -1 {
-		return fmt.Errorf("config: embedder.num_gpu must be -1 (automatic), 0 (CPU), or a positive layer count")
-	}
-	if c.Qdrant.Addr == "" {
-		return fmt.Errorf("config: qdrant.addr must not be empty")
+
+	if _, _, err := c.Qdrant.GRPCEndpoint(); err != nil {
+		return err
 	}
 	if c.Qdrant.Collection == "" {
 		return fmt.Errorf("config: qdrant.collection must not be empty")
@@ -822,26 +778,16 @@ func (c *Config) Validate() error {
 	if c.Chunker.ChunkOverlap < 0 || c.Chunker.ChunkOverlap >= c.Chunker.ChunkSize {
 		return fmt.Errorf("config: chunker.chunk_overlap must be >= 0 and < chunker.chunk_size")
 	}
-	if c.Reranker.Enabled && strings.TrimSpace(c.Reranker.Addr) == "" {
-		return fmt.Errorf("config: reranker.addr must not be empty when reranker.enabled is true")
-	}
-	if c.Reranker.Enabled && strings.TrimSpace(c.Reranker.Model) == "" {
-		return fmt.Errorf("config: reranker.model must not be empty when reranker.enabled is true")
-	}
+
 	if c.Reranker.AdaptiveMarginThreshold <= 0 || c.Reranker.AdaptiveMarginThreshold > 1 || math.IsNaN(float64(c.Reranker.AdaptiveMarginThreshold)) || math.IsInf(float64(c.Reranker.AdaptiveMarginThreshold), 0) {
 		return fmt.Errorf("config: reranker.adaptive_margin_threshold must be > 0 and <= 1")
 	}
-	if c.Inference.Profile != "local" && c.Inference.Profile != "custom" {
-		return fmt.Errorf("config: resources.profile must be local or custom")
+
+	if c.Reranker.MaxConcurrent <= 0 {
+		return fmt.Errorf("config: reranker.max_concurrent must be > 0")
 	}
-	if c.Inference.Ollama.KeepAlive < 0 {
-		return fmt.Errorf("config: resources.ollama.keep_alive must be >= 0")
-	}
-	if c.Inference.Reranker.MaxConcurrent <= 0 {
-		return fmt.Errorf("config: resources.reranker.max_concurrent must be > 0")
-	}
-	if c.Inference.Reranker.QueueTimeout <= 0 {
-		return fmt.Errorf("config: resources.reranker.queue_timeout must be > 0")
+	if c.Reranker.QueueTimeout <= 0 {
+		return fmt.Errorf("config: reranker.queue_timeout must be > 0")
 	}
 	for _, item := range []struct {
 		name string
@@ -860,22 +806,7 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("config: gates.indexing.max_concurrent must be 1 because an indexing pass is single-writer")
 		}
 	}
-	switch c.Inference.Reranker.Device {
-	case "cpu", "cuda", "auto":
-	default:
-		return fmt.Errorf("config: resources.reranker.device must be cpu, cuda, or auto")
-	}
-	switch c.Inference.Reranker.Backend {
-	case "torch-int8", "torch":
-	default:
-		return fmt.Errorf("config: resources.reranker.backend must be torch-int8 or torch")
-	}
-	if c.Inference.Profile == "local" && c.Inference.Reranker.Device == "auto" {
-		return fmt.Errorf("config: resources.reranker.device must be explicit for the local profile")
-	}
-	if c.Inference.Reranker.Device == "cuda" && c.Inference.Reranker.Backend != "torch" {
-		return fmt.Errorf("config: resources.reranker.backend must be torch when resources.reranker.device is cuda")
-	}
+
 	if c.Chat.EventBuffer > 16384 {
 		return fmt.Errorf("config: chat.event_buffer must be <= 16384")
 	}
@@ -897,33 +828,15 @@ func (c *Config) Validate() error {
 	if c.SemanticCache.Enabled && strings.TrimSpace(c.SemanticCache.Collection) == "" {
 		return fmt.Errorf("config: semantic_cache.collection must not be empty when semantic_cache.enabled is true")
 	}
-	if c.Generator.Enabled && strings.TrimSpace(c.Generator.OllamaAddr) == "" {
-		return fmt.Errorf("config: generator.ollama_addr must not be empty when generator.enabled is true")
-	}
-	if c.Generator.Enabled && strings.TrimSpace(c.Generator.Model) == "" {
-		return fmt.Errorf("config: generator.model must not be empty when generator.enabled is true")
-	}
+
 	if c.Generator.MaxOutputTokens <= 0 || c.Generator.MaxOutputTokens > 4096 {
 		return fmt.Errorf("config: generator.max_output_tokens must be > 0 and <= 4096")
 	}
-	if c.Rewriter.Enabled && strings.TrimSpace(c.Rewriter.OllamaAddr) == "" {
-		return fmt.Errorf("config: rewriter.ollama_addr must not be empty when rewriter.enabled is true")
-	}
-	if c.Rewriter.Enabled && strings.TrimSpace(c.Rewriter.Model) == "" {
-		return fmt.Errorf("config: rewriter.model must not be empty when rewriter.enabled is true")
-	}
-	if c.Enrichment.Contextual.Enabled && strings.TrimSpace(c.Enrichment.Contextual.OllamaAddr) == "" {
-		return fmt.Errorf("config: enrichment.contextual.ollama_addr must not be empty when enrichment.contextual.enabled is true")
-	}
-	if c.Enrichment.Contextual.Enabled && strings.TrimSpace(c.Enrichment.Contextual.Model) == "" {
-		return fmt.Errorf("config: enrichment.contextual.model must not be empty when enrichment.contextual.enabled is true")
-	}
+
 	if c.History.Enabled && strings.TrimSpace(c.History.Collection) == "" {
 		return fmt.Errorf("config: history.collection must not be empty when history.enabled is true")
 	}
-	if c.Docling.Enabled && strings.TrimSpace(c.Docling.Addr) == "" {
-		return fmt.Errorf("config: docling.addr must not be empty when docling.enabled is true")
-	}
+
 	return nil
 }
 
@@ -937,4 +850,90 @@ func isLoopbackAddr(addr string) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+type cloudRole struct {
+	name, addr, keyEnv, model string
+	enabled, requiresModel    bool
+}
+
+const accountPlaceholder = "{account_id}"
+
+func (c *Config) cloudRoles() []cloudRole {
+	return []cloudRole{
+		{"embedder", c.Embedder.Addr, c.Embedder.APIKeyEnv, c.Embedder.Model, true, true},
+		{"generator", c.Generator.Addr, c.Generator.APIKeyEnv, c.Generator.Model, c.Generator.Enabled, true},
+		{"rewriter", c.Rewriter.Addr, c.Rewriter.APIKeyEnv, c.Rewriter.Model, c.Rewriter.Enabled, true},
+		{"enrichment.contextual", c.Enrichment.Contextual.Addr, c.Enrichment.Contextual.APIKeyEnv, c.Enrichment.Contextual.Model, c.Enrichment.Contextual.Enabled, true},
+		{"reranker", c.Reranker.Addr, c.Reranker.APIKeyEnv, c.Reranker.Model, c.Reranker.Enabled, true},
+		{"pdf", c.PDF.Addr, c.PDF.APIKeyEnv, "", c.PDF.Enabled, false},
+	}
+}
+
+func validateCloudEndpoint(role, addr, keyEnv string) error {
+	endpoint, err := url.Parse(strings.ReplaceAll(addr, accountPlaceholder, "account"))
+	if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() == "" ||
+		endpoint.User != nil || endpoint.RawQuery != "" || endpoint.ForceQuery || endpoint.Fragment != "" ||
+		strings.EqualFold(endpoint.Hostname(), "localhost") || net.ParseIP(endpoint.Hostname()) != nil {
+		return fmt.Errorf("config: %s.addr must be a hosted HTTPS base URL", role)
+	}
+	if strings.TrimSpace(keyEnv) == "" || strings.ContainsAny(keyEnv, " \t\r\n=") {
+		return fmt.Errorf("config: %s.api_key_env must name a credential environment variable", role)
+	}
+	return nil
+}
+
+// GRPCEndpoint resolves the hosted HTTPS cluster URL to its TLS gRPC port.
+func (c QdrantConfig) GRPCEndpoint() (string, int, error) {
+	if c.URL == "" {
+		return "", 0, fmt.Errorf("config: set QDRANT_URL to the hosted Qdrant cluster URL")
+	}
+	endpoint, err := url.Parse(c.URL)
+	if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() == "" ||
+		endpoint.User != nil || endpoint.ForceQuery || endpoint.RawQuery != "" ||
+		strings.Contains(c.URL, "#") || (endpoint.EscapedPath() != "" && endpoint.EscapedPath() != "/") {
+		return "", 0, fmt.Errorf("config: qdrant.url must be an HTTPS cluster URL with an optional gRPC port")
+	}
+	port := 6334
+	if endpoint.Port() != "" {
+		port, err = strconv.Atoi(endpoint.Port())
+		if err != nil || port < 1 || port > 65535 || port == 6333 {
+			return "", 0, fmt.Errorf("config: qdrant.url must use a valid gRPC port (default 6334)")
+		}
+	}
+	host := endpoint.Hostname()
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	return host, port, nil
+}
+
+// HostedAddress expands the Workers AI account placeholder at startup.
+func HostedAddress(addr string) string {
+	return strings.ReplaceAll(addr, accountPlaceholder, strings.TrimSpace(os.Getenv("CLOUDFLARE_ACCOUNT_ID")))
+}
+
+// ValidateCloudCredentials runs at startup so inspecting configuration alone
+// never requires secrets. Credential values never enter the configuration.
+func (c *Config) ValidateCloudCredentials() error {
+	if strings.TrimSpace(os.Getenv("QDRANT_API_KEY")) == "" {
+		return fmt.Errorf("config: hosted Qdrant requires QDRANT_API_KEY")
+	}
+	for _, role := range c.cloudRoles() {
+		if !role.enabled {
+			continue
+		}
+		if strings.Contains(role.addr, accountPlaceholder) {
+			id := strings.TrimSpace(os.Getenv("CLOUDFLARE_ACCOUNT_ID"))
+			if len(id) != 32 || strings.ContainsFunc(id, func(r rune) bool {
+				return !strings.ContainsRune("0123456789abcdefABCDEF", r)
+			}) {
+				return fmt.Errorf("config: %s requires a 32-character hexadecimal CLOUDFLARE_ACCOUNT_ID", role.name)
+			}
+		}
+		if strings.TrimSpace(os.Getenv(role.keyEnv)) == "" {
+			return fmt.Errorf("config: %s requires credential environment variable %s", role.name, role.keyEnv)
+		}
+	}
+	return nil
 }

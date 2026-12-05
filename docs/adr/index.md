@@ -10,8 +10,10 @@ for recovering retired measurement files from Git history or local backups.
 
 Current reading path: **0022/0025/0026** for package ownership and composition,
 **0016/0019** for document replacement/reset, **0006/0013/0017** for Chat
-lifecycle, **0029/0030** for local operations, and **0032–0035** for the
-measured retrieval/answer policy. The table below retains the complete history.
+lifecycle, and **0032–0035** for earlier retrieval and answer measurements.
+Use the [host startup instructions](../../README.md#run-it-linux-or-macos) and
+[Compose guide](../../deploy/compose/README.md) for current cloud deployment.
+The table below retains the complete history.
 
 | # | Decision | Status |
 |---|----------|--------|
@@ -40,10 +42,10 @@ measured retrieval/answer policy. The table below retains the complete history.
 | [0024](0024-neutral-content-contracts.md) | Transitional neutral content contract package | Superseded by 0025 |
 | [0025](0025-context-owned-value-contracts.md) | Keep value contracts with their owning context; keep dependency seams private | Accepted |
 | [0026](0026-shared-runtime-composition.md) | Share executable infrastructure composition through `internal/bootstrap/runtime` | Accepted |
-| [0027](0027-local-inference-resource-profile.md) | Explicit local Ollama/reranker admission, residency, and device policy | Partially superseded by 0029 |
+| [0027](0027-local-inference-resource-profile.md) | Explicit local Ollama/reranker admission, residency, and device policy | Superseded by hosted inference |
 | [0028](0028-annotated-retrieval-golden-set.md) | Version the Retrieval fixture with query types, evidence distractors, and generation-faithfulness annotations | Accepted |
-| [0029](0029-ollama-scheduler-owns-llm-concurrency.md) | Ollama's scheduler owns LLM/embedding concurrency; admission only for indexing and destructive mutations | Accepted |
-| [0030](0030-podman-container-runtime.md) | Podman (rootless) is the supported engine: `compose.yaml`/`Containerfile` naming, `HOST_*` variables, `host.containers.internal`, CDI GPU overlay | Accepted |
+| [0029](0029-ollama-scheduler-owns-llm-concurrency.md) | Ollama's scheduler owns LLM/embedding concurrency; admission only for indexing and destructive mutations | Superseded by hosted inference |
+| [0030](0030-podman-container-runtime.md) | Podman Compose and the original local-service deployment | Podman retained; deployment now runs only the API |
 | [0031](0031-default-retrieval-profile-torch-cpu.md) | Optional reranker uses torch fp32 on CPU; int8 ONNX missed its latency bar and the ONNX/OpenVINO backends were removed; reranking enablement is superseded by 0034 | Accepted |
 | [0032](0032-default-embedder-embeddinggemma.md) | Default dense embedder is EmbeddingGemma-300m (task-instruction prefixes, 768 dims), chosen by two isolated full-reindex comparisons; upgrade requires a full reindex | Accepted |
 | [0033](0033-default-chunker-recursive.md) | Default chunker stays recursive: sentence-window failed the pre-registered HitRate@5 bar and its segmenter degenerates on bullet-list markdown; revisit requires a real segmenter first | Accepted |

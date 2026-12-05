@@ -4,11 +4,15 @@ Loads YAML, applies environment overrides, centralizes production defaults,
 and validates explicit role-specific endpoints and models. Runtime packages
 consume the validated configuration; they do not resolve cross-role fallbacks.
 
-The `inference` section is the local resource profile: it sends an explicit
-`keep_alive` value on every Ollama request and delegates LLM/embedding
-concurrency to the Ollama scheduler (`OLLAMA_NUM_PARALLEL`) plus per-role
-request timeouts. The nested reranker resource settings choose an explicit
-device/backend and cap sidecar concurrency behind a bounded client queue.
+Hosted roles declare an HTTPS endpoint, credential variable name, and timeout.
+Each model role also names its model. Startup resolves the Workers AI account
+placeholder and checks the credential variables. The reranker has a bounded
+client queue. Routine readiness uses provider metadata endpoints.
+
+Set `QDRANT_URL` to the hosted HTTPS cluster URL and `QDRANT_API_KEY` to
+the Database API key. Both startup modes use TLS gRPC on port 6334 by
+default. Use `QDRANT_COLLECTION`, `SEMANTIC_CACHE_COLLECTION`, and
+`HISTORY_COLLECTION` to isolate staging data.
 
 The `gates` section adds process-wide operation budgets with finite queue
 timeouts for single-writer indexing and destructive mutations. History session and turn page sizes are also

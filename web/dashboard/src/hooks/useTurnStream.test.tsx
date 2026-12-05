@@ -34,6 +34,7 @@ const turn: Turn = {
   count: 0,
   elapsed_ms: 0,
   from_cache: false,
+  has_answer: false,
   turn_id: "turn-1",
   stream_url: "/api/v1/turns/turn-1/events",
   streaming: true,

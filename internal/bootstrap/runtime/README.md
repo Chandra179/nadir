@@ -8,14 +8,11 @@ implementations.
 
 It also creates process-local operation gates for indexing (single-writer)
 and destructive mutations, and a bounded resource Gate in front of the
-reranker sidecar. LLM and embedding concurrency is delegated to the Ollama
-scheduler (`OLLAMA_NUM_PARALLEL`) plus per-role request timeouts. These
-budgets are deliberately local; they do not provide cross-instance
-coordination.
+hosted reranker. Inference respects per-role timeouts and provider limits.
 
 Use this Module when an executable needs the shared retrieval/indexing graph.
 The API server adds HTTP, history, generation, and readiness wiring around it;
-the evaluator uses the same graph without starting an HTTP listener.
+the evaluator uses the public API and its own hosted model endpoints.
 
 The runtime is process-local. Qdrant provides shared persistence, but indexing
 and reset coordination remain single-node until a distributed lease/fencing

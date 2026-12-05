@@ -7,8 +7,8 @@ and exposes typed contracts to HTTP without knowing transport details.
 | Task | Start here | Related |
 |---|---|---|
 | Start a turn, edit in place, delete history, or replay | `chat/` | `history/`, `retrieval/` |
-| Follow-up rewriting contract | `rewriting/` | Ollama rewriter, Chat |
-| Define generation event kinds | `generation/` | Ollama generator, HTTP chat |
+| Follow-up rewriting contract | `rewriting/` | hosted rewriter, Chat |
+| Define generation event kinds | `generation/` | hosted generator, HTTP chat |
 | Define persisted Session/Turn values | `history/` | Qdrant history, HTTP contract |
 
 Change an existing child when the concept already exists. Add a new child only

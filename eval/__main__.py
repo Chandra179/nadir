@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import math
+import os
 from pathlib import Path
 import signal
 
@@ -12,6 +13,28 @@ from eval.generation import GenerationConfig, ModelEndpoint, document_snapshot, 
 from eval.judge import JudgeConfig
 from eval.retrieval import run_command as run_retrieval
 from eval.runner import Run, collect, score
+
+
+GROQ_URL = "https://api.groq.com/openai/v1"
+
+
+def hosted_url(value):
+    try:
+        normalized = validate_url(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from error
+    if not normalized.startswith("https://"):
+        raise argparse.ArgumentTypeError("inference API must use HTTPS")
+    return normalized
+
+
+def cloudflare_endpoint():
+    account = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
+    if not account:
+        return None
+    if len(account) != 32 or any(char not in "0123456789abcdefABCDEF" for char in account):
+        return None
+    return f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1"
 
 
 def positive(value):
@@ -42,21 +65,19 @@ def parser():
         sub = commands.add_parser(command)
         if command == "generate":
             sub.add_argument("--documents", type=Path, required=True)
-            sub.add_argument("--generator-base-url", required=True)
-            sub.add_argument("--generator-model", required=True)
-            sub.add_argument("--generator-api-key-env")
-            sub.add_argument("--generator-reasoning-effort")
+            sub.add_argument("--generator-base-url", type=hosted_url, default=GROQ_URL)
+            sub.add_argument("--generator-model", default="qwen/qwen3.8-27b")
+            sub.add_argument("--generator-api-key-env", default="GROQ_API_KEY")
+            sub.add_argument("--generator-reasoning-effort", default="none")
             sub.add_argument("--generator-max-output-tokens", type=positive_int, default=4096)
             sub.add_argument("--generator-temperature", type=float, help="explicit model sampling temperature (0 to 2)")
             sub.add_argument("--generator-top-p", type=float, help="explicit nucleus sampling probability (greater than 0 to 1)")
             sub.add_argument("--cache-dir", type=Path, help="optional native Ragas response cache; keep separate per model revision/context")
-            sub.add_argument("--ollama-gpu-only", action="store_true",
-                             help="check Ollama placement before and after each model request; fail on CPU fallback")
-            sub.add_argument("--embedding-base-url", required=True)
-            sub.add_argument("--embedding-model", required=True)
-            sub.add_argument("--embedding-api-key-env")
+            sub.add_argument("--embedding-base-url", type=hosted_url, default=cloudflare_endpoint())
+            sub.add_argument("--embedding-model", default="@cf/baai/bge-m3")
+            sub.add_argument("--embedding-api-key-env", default="CLOUDFLARE_API_TOKEN")
             sub.add_argument("--size", type=positive_int, default=40)
-            sub.add_argument("--workers", type=positive_int, default=1, help="native Ragas workers; increase only after GPU and throughput checks")
+            sub.add_argument("--workers", type=positive_int, default=1, help="native Ragas workers; increase only after checking provider quotas")
             sub.add_argument("--seed", type=nonnegative_int, default=42)
             sub.add_argument("--timeout", type=positive, default=300)
             sub.add_argument("--run-timeout", type=positive, default=7200)
@@ -70,10 +91,10 @@ def parser():
         if command == "score":
             sub.add_argument("--capture", type=Path, required=True)
         if command in {"run", "score"}:
-            sub.add_argument("--judge-base-url", required=True)
-            sub.add_argument("--judge-model", required=True)
-            sub.add_argument("--judge-api-key-env")
-            sub.add_argument("--judge-reasoning-effort", help="explicit endpoint-supported effort, e.g. none for Ollama Qwen")
+            sub.add_argument("--judge-base-url", type=hosted_url, default=GROQ_URL)
+            sub.add_argument("--judge-model", default="openai/gpt-oss-120b")
+            sub.add_argument("--judge-api-key-env", default="GROQ_API_KEY")
+            sub.add_argument("--judge-reasoning-effort", default="low", help="endpoint-supported reasoning effort")
             sub.add_argument("--metric-timeout", type=positive, default=300)
         if command != "validate":
             sub.add_argument("--output-dir", type=Path)
@@ -128,12 +149,14 @@ def main(argv=None):
     try:
         if options.command == "generate":
             documents = document_snapshot(options.documents)
+            if not options.embedding_base_url:
+                raise ValueError("set CLOUDFLARE_ACCOUNT_ID or provide --embedding-base-url")
             config = GenerationConfig(
                 ModelEndpoint(options.generator_base_url, options.generator_model, options.generator_api_key_env),
                 ModelEndpoint(options.embedding_base_url, options.embedding_model, options.embedding_api_key_env),
                 options.size, options.seed, options.timeout, options.run_timeout,
                 options.generator_reasoning_effort, options.generator_max_output_tokens,
-                options.generator_temperature, options.ollama_gpu_only,
+                options.generator_temperature,
                 options.generator_top_p, options.cache_dir, options.workers)
             config.validate()
         elif options.command in {"run", "collect", "validate"}:

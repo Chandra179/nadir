@@ -2,18 +2,18 @@ package runtime
 
 import (
 	"context"
-	"log/slog"
+	"os"
 
 	config "nadir/internal/bootstrap/configuration"
-	"nadir/internal/providers/docling"
+	"nadir/internal/providers/llamaparse"
 )
 
-func documentIntake(cfg config.DoclingConfig, log *slog.Logger) interface {
+func documentIntake(cfg config.PDFConfig) interface {
 	Convert(context.Context, string, []byte) ([]byte, error)
+	Check(context.Context) error
 } {
 	if !cfg.Enabled {
-		// Return a nil interface, never a typed nil *Converter.
 		return nil
 	}
-	return docling.NewDependencies(docling.DependenciesConfig{Addr: cfg.Addr, RequestTimeout: cfg.RequestTimeout, Log: log})
+	return llamaparse.New(cfg.Addr, os.Getenv(cfg.APIKeyEnv), cfg.RequestTimeout)
 }

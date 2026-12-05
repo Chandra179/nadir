@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"sync"
 	"time"
 
@@ -15,20 +16,16 @@ import (
 	"nadir/internal/core/documents/chunking"
 	"nadir/internal/core/documents/enrichment"
 	"nadir/internal/core/documents/indexing"
-	"nadir/internal/core/embedding"
 	"nadir/internal/core/observability"
 	"nadir/internal/core/retrieval/cache"
 	"nadir/internal/core/retrieval/search"
-	ollamaembedding "nadir/internal/providers/ollama/embedding"
-	ollamaenrichment "nadir/internal/providers/ollama/enrichment"
+	"nadir/internal/providers/chatcompletion"
+	"nadir/internal/providers/cloudflare"
 	qdrantcache "nadir/internal/providers/qdrant/cache"
 	qdrantstore "nadir/internal/providers/qdrant/documents"
 	"nadir/internal/providers/qdrant/shared"
-	"nadir/internal/providers/reranker"
 
 	qdrant "github.com/qdrant/go-client/qdrant"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 	"log/slog"
 )
 
@@ -39,14 +36,15 @@ type Runtime struct {
 	Clients          qdrantutil.Clients
 	Gates            *gates.Controller
 	Telemetry        *observability.Recorder
-	Embedder         embedding.Embedder
 	Searcher         search.Retriever
 	Ingest           indexing.Ingest
 	Reset            func(context.Context) error
 	DocumentVersions func(context.Context) (map[string]string, error)
 	QdrantHealth     func(context.Context) error
-	EmbeddingProbe   func(context.Context) (ollamaembedding.ProbeResult, error)
-	RerankerProbe    func(context.Context) (reranker.ProbeResult, error)
+	EmbeddingProbe   func(context.Context) error
+	RerankerProbe    func(context.Context) error
+	PDFProbe         func(context.Context) error
+	ContextualProbe  func(context.Context) error
 	Close            func() error
 }
 
@@ -86,7 +84,11 @@ func NewDependencies(ctx context.Context, cfg *config.Config, log *slog.Logger) 
 		log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 
-	conn, err := grpc.NewClient(cfg.Qdrant.Addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	database, err := qdrantClientConfig(cfg.Qdrant)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := qdrant.NewGrpcClient(database)
 	if err != nil {
 		return nil, fmt.Errorf("qdrant dial: %w", err)
 	}
@@ -97,11 +99,8 @@ func NewDependencies(ctx context.Context, cfg *config.Config, log *slog.Logger) 
 		}
 	}()
 
-	clients := qdrantutil.NewClients(conn)
+	clients := qdrantutil.NewClients(conn.Conn())
 	telemetry := observability.NewRecorder()
-	// LLM and embedding concurrency is delegated to the Ollama scheduler
-	// (OLLAMA_NUM_PARALLEL) plus per-role request timeouts; process-local
-	// gates stay only for single-writer indexing and destructive operations.
 	operationGates := gates.New(gates.Config{
 		Indexing: gates.OperationConfig{
 			MaxConcurrent: cfg.Gates.Indexing.MaxConcurrent,
@@ -113,17 +112,14 @@ func NewDependencies(ctx context.Context, cfg *config.Config, log *slog.Logger) 
 		},
 		Recorder: telemetry,
 	})
-	log.Info("inference resource profile",
-		slog.String("profile", cfg.Inference.Profile),
-		slog.Duration("ollama_keep_alive", cfg.Inference.Ollama.KeepAlive),
-		slog.Int("reranker_max_concurrent", cfg.Inference.Reranker.MaxConcurrent),
-		slog.String("reranker_device", cfg.Inference.Reranker.Device),
-		slog.String("reranker_backend", cfg.Inference.Reranker.Backend),
-	)
-	qdrantHealth := qdrant.NewQdrantClient(conn)
+	documentsCollection := vectorCollection(cfg.Qdrant.Collection, cfg.Embedder)
+	cacheCollection := vectorCollection(cfg.SemanticCache.Collection, cfg.Embedder)
+	log.Info("hosted vector collections", slog.String("documents", documentsCollection),
+		slog.String("semantic_cache", cacheCollection))
+	qdrantHealth := conn.Qdrant()
 	store, err := qdrantstore.NewDependencies(qdrantstore.DependenciesConfig{
 		Clients:         clients,
-		Collection:      cfg.Qdrant.Collection,
+		Collection:      documentsCollection,
 		PrefetchMul:     cfg.Qdrant.PrefetchMul,
 		AdaptiveSignals: cfg.Reranker.AdaptiveEnabled || cfg.Search.Fusion.Enabled,
 		HNSW: qdrantstore.HNSWConfig{
@@ -138,15 +134,10 @@ func NewDependencies(ctx context.Context, cfg *config.Config, log *slog.Logger) 
 		return nil, fmt.Errorf("qdrant store init: %w", err)
 	}
 
-	emb := ollamaembedding.NewDependencies(ollamaembedding.DependenciesConfig{
-		Addr:           cfg.Embedder.OllamaAddr,
-		Model:          cfg.Embedder.Model,
-		Dimensions:     cfg.Embedder.Dimensions,
-		NumGPU:         cfg.Embedder.NumGPU,
-		RequestTimeout: cfg.Embedder.RequestTimeout,
-		KeepAlive:      cfg.Inference.Ollama.KeepAlive.String(),
-		Telemetry:      telemetry,
-	})
+	embeddingConfig := cfg.Embedder
+	emb := cloudflare.NewEmbedder(cloudflare.New(config.HostedAddress(embeddingConfig.Addr),
+		os.Getenv(embeddingConfig.APIKeyEnv), embeddingConfig.Model, embeddingConfig.RequestTimeout),
+		embeddingConfig.Dimensions)
 	if err := store.EnsureCollection(ctx, emb.Dimensions()); err != nil {
 		return nil, fmt.Errorf("qdrant ensure collection: %w", err)
 	}
@@ -155,7 +146,7 @@ func NewDependencies(ctx context.Context, cfg *config.Config, log *slog.Logger) 
 	if cfg.SemanticCache.Enabled {
 		backend, cacheErr := qdrantcache.NewDependencies(qdrantcache.DependenciesConfig{
 			Clients:    clients,
-			Collection: cfg.SemanticCache.Collection,
+			Collection: cacheCollection,
 		})
 		if cacheErr != nil {
 			log.Error("semantic cache backend init failed", slog.Any("error", cacheErr))
@@ -174,7 +165,7 @@ func NewDependencies(ctx context.Context, cfg *config.Config, log *slog.Logger) 
 			} else {
 				semanticCache = candidate
 				log.Info("semantic cache enabled",
-					slog.String("collection", cfg.SemanticCache.Collection),
+					slog.String("collection", cacheCollection),
 					slog.Float64("threshold", float64(cfg.SemanticCache.Threshold)))
 			}
 		}
@@ -186,7 +177,7 @@ func NewDependencies(ctx context.Context, cfg *config.Config, log *slog.Logger) 
 			_ = cacheWrites.Close(context.Background())
 		}
 	}()
-	var rerankerProbe func(context.Context) (reranker.ProbeResult, error)
+	var rerankerProbe func(context.Context) error
 	searchConfig := search.DependenciesConfig{
 		Embedder:                emb,
 		Store:                   store,
@@ -206,19 +197,13 @@ func NewDependencies(ctx context.Context, cfg *config.Config, log *slog.Logger) 
 		Log:                     log,
 	}
 	if cfg.Reranker.Enabled {
-		rankerAdapter := reranker.NewDependencies(reranker.DependenciesConfig{
-			Addr:           cfg.Reranker.Addr,
-			Model:          cfg.Reranker.Model,
-			RequestTimeout: cfg.Reranker.RequestTimeout,
-			Gate: gates.NewGate(
-				cfg.Inference.Reranker.MaxConcurrent,
-				cfg.Inference.Reranker.QueueTimeout,
-			),
-			Log: log,
-		})
-		searchConfig.Reranker = rankerAdapter
-		rerankerProbe = rankerAdapter.Probe
-		log.Info("cross-encoder reranker enabled", slog.String("addr", cfg.Reranker.Addr))
+		ranking := cfg.Reranker
+		gate := gates.NewGate(ranking.MaxConcurrent, ranking.QueueTimeout)
+		ranker := cloudflare.NewReranker(cloudflare.New(config.HostedAddress(ranking.Addr),
+			os.Getenv(ranking.APIKeyEnv), ranking.Model, ranking.RequestTimeout), gate.Acquire)
+		searchConfig.Reranker = ranker
+		rerankerProbe = ranker.Check
+		log.Info("cloud reranker enabled", slog.String("model", ranking.Model))
 	}
 
 	searcher := search.NewDependencies(searchConfig)
@@ -234,17 +219,19 @@ func NewDependencies(ctx context.Context, cfg *config.Config, log *slog.Logger) 
 	}
 
 	var enricher enrichment.Enricher
+	var contextualProbe func(context.Context) error
 	if cfg.Enrichment.Contextual.Enabled {
-		enricher = ollamaenrichment.NewDependencies(ollamaenrichment.DependenciesConfig{
-			ContextualAddr:  cfg.Enrichment.Contextual.OllamaAddr,
-			ContextualModel: cfg.Enrichment.Contextual.Model,
-			Think:           cfg.Enrichment.Contextual.Think,
-			RequestTimeout:  cfg.Enrichment.RequestTimeout,
-			KeepAlive:       cfg.Inference.Ollama.KeepAlive.String(),
-		})
+		contextual := cfg.Enrichment.Contextual
+		client := chatcompletion.New(contextual.Addr, os.Getenv(contextual.APIKeyEnv),
+			contextual.Model, cfg.Enrichment.RequestTimeout, 128)
+		enricher, contextualProbe = client, client.Check
 	}
 
-	converter := documentIntake(cfg.Docling, log)
+	converter := documentIntake(cfg.PDF)
+	var pdfProbe func(context.Context) error
+	if converter != nil {
+		pdfProbe = converter.Check
+	}
 
 	lifecycle := indexing.NewDocumentLifecycle()
 	var clearCache func(context.Context) error
@@ -296,7 +283,6 @@ func NewDependencies(ctx context.Context, cfg *config.Config, log *slog.Logger) 
 		Clients:          clients,
 		Gates:            operationGates,
 		Telemetry:        telemetry,
-		Embedder:         emb,
 		Searcher:         searcher,
 		Ingest:           ingestService,
 		Reset:            ingestService.DeleteAll,
@@ -305,8 +291,21 @@ func NewDependencies(ctx context.Context, cfg *config.Config, log *slog.Logger) 
 			_, err := qdrantHealth.HealthCheck(ctx, &qdrant.HealthCheckRequest{})
 			return err
 		},
-		EmbeddingProbe: emb.Probe,
-		RerankerProbe:  rerankerProbe,
-		Close:          closeRuntime,
+		EmbeddingProbe:  emb.Check,
+		RerankerProbe:   rerankerProbe,
+		PDFProbe:        pdfProbe,
+		ContextualProbe: contextualProbe,
+		Close:           closeRuntime,
+	}, nil
+}
+
+func qdrantClientConfig(cfg config.QdrantConfig) (*qdrant.Config, error) {
+	host, port, err := cfg.GRPCEndpoint()
+	if err != nil {
+		return nil, err
+	}
+	return &qdrant.Config{
+		Host: host, Port: port, UseTLS: true, APIKey: os.Getenv("QDRANT_API_KEY"),
+		SkipCompatibilityCheck: true, KeepAliveTime: -1,
 	}, nil
 }

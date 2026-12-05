@@ -211,7 +211,7 @@ func (d *dependencies) startGeneration(ctx context.Context, req Request, turn Tu
 	d.generations.Add(1)
 	go func(supervisorTurn Turn) {
 		defer d.generations.Done()
-		// Ollama sends response headers with the first token, so this call
+		// A provider may delay response headers until the first token, so this call
 		// blocks through model load and prompt evaluation. It runs here so the
 		// POST that started the turn can return its sources immediately.
 		events, dialErr := d.generator.Generate(genCtx, supervisorTurn.Prompt)

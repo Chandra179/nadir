@@ -32,8 +32,14 @@ Locust flags such as `--users`, `--spawn-rate`, `--run-time`, `--stop-timeout`,
 `--csv-full-history` and `--web-port` remain available. Use a stop timeout large
 enough for the chosen workflow timeout and cleanup.
 
+With hosted inference, start on a staging API with one user and a short run.
+Retrieval can use embedding and reranking quota, chat also uses generation
+quota, and follow-ups can add a rewrite. Uploads can use embedding, enrichment,
+and PDF parsing allowances depending on the input and enabled roles. The
+benchmark uses the target API's credentials and workload configuration.
+
 ```bash
-make benchmark ARGS="--host http://127.0.0.1:8100 --workload chat --query 'Explain the indexed design' --users 4 --spawn-rate 2 --run-time 2m"
+make benchmark ARGS="--host http://127.0.0.1:8200 --workload chat --query 'Explain the indexed design' --users 1 --spawn-rate 1 --run-time 10s"
 make benchmark ARGS="--host http://127.0.0.1:8100 --workload mixed --query 'Explain the indexed design' --top-k 5 --timeout 120"
 make benchmark ARGS="--host http://127.0.0.1:8100 --workload cache --query 'Explain the indexed design'"
 make benchmark ARGS="--host http://127.0.0.1:8100 --workload followup --query 'Explain the indexed design' --follow-up 'What are its limitations?'"
@@ -49,7 +55,7 @@ make benchmark ARGS="--host http://127.0.0.1:8200 --workload upload --upload-fil
 | `mixed` | Alternating retrieval and chat per user, equal shares over each pair | Generator enabled |
 | `cache` | Seed query, then repeat until `from_cache` is observed | Semantic cache enabled; repeat deadline 5s or the workflow timeout, whichever is shorter |
 | `followup` | Seed retrieval turn, wait for saved history, then generated follow-up with observed rewriting | History, rewriter and generator enabled; history deadline 15s or the workflow timeout, whichever is shorter |
-| `upload` | Multipart upload and fresh indexing completion | Documents intake enabled; PDF inputs additionally need Docling |
+| `upload` | Multipart upload and fresh indexing completion | Documents intake enabled; PDF inputs additionally need hosted PDF intake |
 
 Retrieval, chat, mixed and follow-up bypass semantic cache. Cache runs reuse it;
 existing cache entries can make the seed a hit too. Follow-up history is polled
@@ -73,8 +79,9 @@ Reports default to ignored `.local/benchmark/<UTC timestamp>-<run id>/`:
 - `report.json`: the shared evaluator/Locust envelope (`schema_version`, `tool`,
   `runs`). Each run records inputs, timestamps, Git revision and dirty state,
   provenance, execution status, errors, summary metrics and native serialized
-  statistics. Corpus inventory and available process metrics are captured
-  before and after the run. Unavailable optional snapshots carry an error.
+  statistics. Readiness records model IDs and dependency state at startup.
+  Corpus inventory and available process metrics are captured before and
+  after the run. Unavailable optional snapshots carry an error.
 - `runs/<run_id>/`: native CSV/history/HTML snapshots preserved for each run,
   with relative paths, SHA-256 and byte sizes in `runs[].artifacts`.
 
@@ -101,14 +108,10 @@ the user-visible wait for text, and `POST turn/chat` is the wait for sources.
 
 `runs[].summary.server_operations` splits the server's work into stages. It is
 the difference between the `/debug/metrics` snapshots taken before and after
-the run: sample count, total and mean milliseconds per operation. Besides
-`retrieval`, `chat` and `chat_stream` it carries Ollama's own timings, so a slow
-first token can be attributed instead of guessed: `ollama.generate.load` (model
-load; a large mean means the model was evicted between requests),
-`ollama.generate.prefill` (prompt evaluation), `ollama.generate.decode` (token
-generation) and `ollama.embed.load`/`ollama.embed.total` for the embedder. The
-snapshot maxima are process-lifetime values and are labelled as such. `chat_stream`
-covers the whole generation, including the time the model takes to start.
+the run: sample count, total and mean milliseconds per operation. The snapshot
+maxima are process-lifetime values. `chat_stream` includes the hosted generation
+request through its final event. Provider response and queue time contribute
+to the user-visible TTFT measurement.
 
 For throughput, use **`runs[].summary.completed_workflows_per_second` in `report.json`**: successful
 `WORKFLOW` completions divided by elapsed run time. Per-workload completed and
@@ -156,5 +159,6 @@ Local backups are not distributed with Git. The
 [evaluator guide](../eval/README.md#retired-assets-and-recovery) records
 recovery information for the retired historical evaluation data and calibration
 tool. Retrieval/answer quality checks use the [Ragas evaluator](../eval/README.md);
-manual usefulness review remains in [TODO](../TODO.md). Local startup and Podman
-setup tools live in `scripts/`.
+manual usefulness review remains in [TODO](../TODO.md). Use the
+[host startup instructions](../README.md#run-it-linux-or-macos) or the
+[Compose guide](../deploy/compose/README.md) to start the API under test.

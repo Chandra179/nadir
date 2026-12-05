@@ -19,9 +19,9 @@ import (
 )
 
 func TestQdrantStoreIntegration(t *testing.T) {
-	addr := os.Getenv("QDRANT_ADDR")
+	addr := os.Getenv("QDRANT_TEST_ADDR")
 	if addr == "" {
-		t.Skip("set QDRANT_ADDR to run Qdrant integration tests")
+		t.Skip("set QDRANT_TEST_ADDR to run Qdrant integration tests")
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

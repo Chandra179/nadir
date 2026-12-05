@@ -28,7 +28,7 @@ class ModelEndpoint:
         validate_url(self.base_url)
         if not self.model.strip():
             raise ValueError("explicit model is required")
-        if self.api_key_env and not os.environ.get(self.api_key_env):
+        if not self.api_key_env or not os.environ.get(self.api_key_env):
             raise ValueError(f"credential environment variable {self.api_key_env} is empty")
 
 
@@ -43,7 +43,6 @@ class GenerationConfig:
     reasoning_effort: str | None = None
     max_output_tokens: int = 4096
     temperature: float | None = None
-    gpu_only: bool = False
     top_p: float | None = None
     cache_dir: Path | None = None
     max_workers: int = 1
@@ -196,18 +195,12 @@ def _worker(path, documents, config, events):
 
     clients = []
     try:
-        def client(endpoint, role):
-            transport = None
-            if config.gpu_only:
-                from eval.ollama import GPUOnlyTransport
-                transport = GPUOnlyTransport(endpoint, role, config.timeout, events)
+        def client(endpoint):
             result = AsyncOpenAI(base_url=endpoint.base_url,
-                                 api_key=os.environ[endpoint.api_key_env] if endpoint.api_key_env else "local",
+                                 api_key=os.environ[endpoint.api_key_env],
                                  timeout=config.timeout, max_retries=0,
-                                 # Ragas's synchronous stages create fresh loops.
-                                 # Pooled async sockets cannot cross closed loops.
+                                 # Ragas uses fresh event loops for synchronous stages.
                                  http_client=httpx.AsyncClient(timeout=config.timeout, trust_env=False,
-                                     transport=transport,
                                      limits=httpx.Limits(max_keepalive_connections=0)))
             clients.append(result)
             return result
@@ -224,9 +217,9 @@ def _worker(path, documents, config, events):
             from ragas.cache import DiskCacheBackend
             for role in ("generator", "embedding"):
                 caches[role] = DiskCacheBackend(str(config.cache_dir / cache_namespace(config) / role))
-        llm = llm_factory(config.generator.model, client=client(config.generator, "generator"), provider="openai",
+        llm = llm_factory(config.generator.model, client=client(config.generator), provider="openai",
                           cache=caches.get("generator"), **options)
-        embeddings = OpenAIEmbeddings(client=client(config.embedding, "embedding"), model=config.embedding.model,
+        embeddings = OpenAIEmbeddings(client=client(config.embedding), model=config.embedding.model,
                                       cache=caches.get("embedding"))
         chunks = prepare_chunks(documents)
         events.put({"event": "chunks", "count": len(chunks), "sources": [
@@ -270,9 +263,6 @@ def generate(run, documents, config, *, worker_target=_worker):
                     "run_timeout_seconds": config.run_timeout, "chunk_tokens": 1000,
                     "chunk_overlap_tokens": 100, "token_encoding": "cl100k_base",
                     "generator_max_output_tokens": config.max_output_tokens, "telemetry_enabled": False})
-    if config.gpu_only:
-        run.record["provenance"]["gpu"] = {"required": True, "placement_checks": 0,
-            "completed_requests": {}, "request_seconds": {}, "placements": []}
     if config.cache_dir is not None:
         run.record["provenance"]["generation"]["response_cache"] = {
             "backend": "ragas.DiskCacheBackend", "path": str(config.cache_dir.resolve()),
@@ -309,17 +299,6 @@ def generate(run, documents, config, *, worker_target=_worker):
                 run.record["provenance"]["generation"]["query_distribution"] = event["distribution"]
             elif event["event"] == "error":
                 run.record["errors"].append(redact(event["message"], config))
-            elif event["event"] == "gpu":
-                gpu = run.record["provenance"]["gpu"]
-                gpu["placement_checks"] += 1
-                placement = [{key: model.get(key) for key in (
-                    "name", "digest", "size", "size_vram", "context_length")} for model in event["models"]]
-                if placement not in gpu["placements"]:
-                    gpu["placements"].append(placement)
-                if event["request_seconds"] is not None:
-                    role = event["role"]
-                    gpu["completed_requests"][role] = gpu["completed_requests"].get(role, 0) + 1
-                    gpu["request_seconds"][role] = gpu["request_seconds"].get(role, 0) + event["request_seconds"]
             run.save()
 
     try:

@@ -126,7 +126,7 @@ export default function Composer({
                     />
                     <span className="w-4 text-center text-[#8b8f81]">▤</span> Import Markdown or PDF
                   </label>
-                  <div className="px-2.5 pt-1.5 pb-0.5 text-[12px] text-[#8b8f81]">PDF requires Docling to be enabled.</div>
+                  <div className="px-2.5 pt-1.5 pb-0.5 text-[12px] text-[#8b8f81]">PDF requires hosted PDF intake to be enabled.</div>
                 </div>
               )}
             </div>

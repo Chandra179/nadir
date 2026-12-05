@@ -346,6 +346,17 @@ func ErrorLabel(err error) string {
 	if errors.As(err, &netErr) && netErr.Timeout() {
 		return "timeout"
 	}
+	var provider interface{ HTTPStatus() int }
+	if errors.As(err, &provider) {
+		switch provider.HTTPStatus() {
+		case 401, 403:
+			return "provider_authentication"
+		case 402, 429:
+			return "provider_quota"
+		default:
+			return "remote_status"
+		}
+	}
 	message := strings.ToLower(err.Error())
 	switch {
 	case strings.Contains(message, "generation"):
@@ -356,7 +367,7 @@ func ErrorLabel(err error) string {
 		return "malformed_response"
 	case strings.Contains(message, "missing"), strings.Contains(message, "mismatch"), strings.Contains(message, "empty"):
 		return "response_shape"
-	case strings.Contains(message, "qdrant"), strings.Contains(message, "ollama"), strings.Contains(message, "sidecar"):
+	case strings.Contains(message, "qdrant"), strings.Contains(message, "provider"):
 		return "dependency_error"
 	default:
 		return "unknown"

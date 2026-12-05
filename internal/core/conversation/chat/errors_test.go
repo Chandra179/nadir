@@ -20,7 +20,7 @@ func TestChatDiagnosticsAndFailuresKeepPrivateContentOut(t *testing.T) {
 	const question = "private-question-canary"
 	const rewritten = "private-rewrite-canary"
 	const detail = "private-provider-detail-canary"
-	providerErr := errors.New("ollama response: " + detail + " " + question)
+	providerErr := errors.New("provider response: " + detail + " " + question)
 	for _, name := range []string{"search", "generation start", "generation stream", "edit", "rewrite failure", "rewrite success", "history list", "history create", "history append", "capacity"} {
 		t.Run(name, func(t *testing.T) {
 			var logs bytes.Buffer

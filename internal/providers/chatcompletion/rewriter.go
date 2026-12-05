@@ -1,19 +1,10 @@
-// Package rewriter rewrites conversational follow-up questions into
-// standalone search queries over Ollama (Rewrite-Retrieve-Read, arXiv
-// 2305.14283), so retrieval receives "what does the secant formula compute?"
-// instead of "what about the second one?". It is a domain package and must
-// not import api/server/middleware packages.
-package rewriter
+package chatcompletion
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"net/http"
-	"strings"
-
 	conversationrewriting "nadir/internal/core/conversation/rewriting"
+	"strings"
 )
 
 const systemPrompt = `Copy the follow-up question, replacing only unresolved references with their specific named subject from the conversation. Preserve the intent, wording and conditions. If the subject is already named in the follow-up, return that question unchanged. Never answer it. Output only the question.`
@@ -22,12 +13,12 @@ const systemPrompt = `Copy the follow-up question, replacing only unresolved ref
 // only serve as context for resolving references, not as documents to read.
 const maxAnswerChars = 400
 
-func (d *dependencies) Rewrite(ctx context.Context, turns []conversationrewriting.Turn, query string) (string, error) {
+func (d *Client) Rewrite(ctx context.Context, turns []conversationrewriting.Turn, query string) (string, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
 		return "", fmt.Errorf("rewriter: empty query")
 	}
-	out, err := d.chat(ctx, systemPrompt, buildPrompt(turns, query))
+	out, err := d.complete(ctx, systemPrompt, buildPrompt(turns, query), 0)
 	if err != nil {
 		return "", err
 	}
@@ -83,64 +74,4 @@ func cleanQuery(out string) string {
 	}
 	s = strings.Trim(s, "\"“”'")
 	return strings.Join(strings.Fields(s), " ")
-}
-
-// chat posts a non-streaming chat request to Ollama and returns the
-// assistant message content. Temperature 0 keeps rewrites deterministic —
-// drift here silently changes what gets searched.
-func (d *dependencies) chat(ctx context.Context, system, user string) (string, error) {
-	payload := map[string]any{
-		"model": d.model,
-		"messages": []map[string]string{
-			{"role": "system", "content": system},
-			{"role": "user", "content": user},
-		},
-		"stream": false,
-		"options": map[string]any{
-			"temperature": 0,
-			"num_predict": 128,
-		},
-	}
-	if d.think != nil {
-		payload["think"] = *d.think
-	}
-	if d.keepAlive != "" {
-		payload["keep_alive"] = d.keepAlive
-	}
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return "", fmt.Errorf("rewriter: marshal request: %w", err)
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.addr+"/api/chat", bytes.NewReader(body))
-	if err != nil {
-		return "", fmt.Errorf("rewriter: build request: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := d.client.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("rewriter: ollama chat: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("rewriter: ollama chat: status %d", resp.StatusCode)
-	}
-
-	var result struct {
-		Message struct {
-			Content string `json:"content"`
-		} `json:"message"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return "", fmt.Errorf("rewriter: decode chat response: %w", err)
-	}
-	return result.Message.Content, nil
-}
-
-func stripFences(s string) string {
-	s = strings.TrimSpace(s)
-	s = strings.TrimPrefix(s, "```json")
-	s = strings.TrimPrefix(s, "```")
-	s = strings.TrimSuffix(s, "```")
-	return strings.TrimSpace(s)
 }

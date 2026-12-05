@@ -12,6 +12,7 @@ import (
 // the decoder rejects (e.g. a bare 0 where yaml.v3 expects a duration string like 0s)
 // breaks the build's tests instead of server startup.
 func TestLoadShippedYAML(t *testing.T) {
+	t.Setenv("QDRANT_URL", "https://qdrant.example")
 	cfg, err := Load("config.yaml")
 	if err != nil {
 		t.Fatalf("Load(config.yaml): %v", err)
@@ -25,18 +26,15 @@ func TestLoadShippedYAML(t *testing.T) {
 	if cfg.Generator.MaxOutputTokens != 512 {
 		t.Fatalf("shipped generator.max_output_tokens = %d, want 512", cfg.Generator.MaxOutputTokens)
 	}
-	if cfg.Embedder.NumGPU != nil {
-		t.Fatal("shipped embedder placement must remain unspecified")
-	}
 	if cfg.Documents.Mode != DocumentsModeUploadOnly {
 		t.Fatalf("shipped config documents mode = %q, want %q", cfg.Documents.Mode, DocumentsModeUploadOnly)
 	}
 	if len(cfg.Documents.Paths) != 0 {
 		t.Fatalf("shipped config must leave source directories opt-in, got %v", cfg.Documents.Paths)
 	}
-	if cfg.Inference.Profile != "local" ||
-		cfg.Inference.Reranker.Device != "cpu" || cfg.Inference.Reranker.MaxConcurrent != 1 {
-		t.Fatalf("shipped config must use the conservative local inference profile, got %+v", cfg.Inference)
+	if cfg.Embedder.Model != "@cf/google/embeddinggemma-2" || cfg.Embedder.Dimensions != 768 ||
+		cfg.Generator.Model != "qwen/qwen3.8-27b" || cfg.Reranker.Enabled || cfg.PDF.Enabled {
+		t.Fatal("shipped configuration must use hosted model defaults with optional roles off")
 	}
 	if cfg.Search.Fusion.Enabled || cfg.Search.Fusion.RRFK != 60 || cfg.Search.Fusion.DenseWeight != 1 || cfg.Search.Fusion.BM25Weight != 1 {
 		t.Fatalf("shipped config must keep calibrated fusion opt-in with explicit baseline knobs, got %+v", cfg.Search.Fusion)
@@ -52,55 +50,9 @@ func TestLoadShippedYAML(t *testing.T) {
 	}
 }
 
-func TestEmbedderGPUPlacementConfiguration(t *testing.T) {
-	for _, tt := range []struct {
-		value   string
-		want    int
-		wantErr bool
-	}{
-		{"0", 0, false}, {"-1", -1, false}, {"8", 8, false}, {"-2", 0, true}, {"wide", 0, true},
-	} {
-		t.Run(tt.value, func(t *testing.T) {
-			t.Setenv("EMBEDDER_NUM_GPU", tt.value)
-			cfg, err := Load("config.yaml")
-			if tt.wantErr {
-				if err == nil || !strings.Contains(err.Error(), "num_gpu") && !strings.Contains(err.Error(), "EMBEDDER_NUM_GPU") {
-					t.Fatalf("error = %v, want invalid embedder placement", err)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if cfg.Embedder.NumGPU == nil || *cfg.Embedder.NumGPU != tt.want {
-				t.Fatalf("num_gpu = %v, want explicit %d", cfg.Embedder.NumGPU, tt.want)
-			}
-		})
-	}
-	t.Run("YAML zero survives defaults", func(t *testing.T) {
-		t.Setenv("EMBEDDER_NUM_GPU", "")
-		raw, err := os.ReadFile("config.yaml")
-		if err != nil {
-			t.Fatal(err)
-		}
-		path := filepath.Join(t.TempDir(), "config.yaml")
-		raw = []byte(strings.Replace(string(raw), "embedder:\n", "embedder:\n  num_gpu: 0\n", 1))
-		if err := os.WriteFile(path, raw, 0600); err != nil {
-			t.Fatal(err)
-		}
-		cfg, err := Load(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if cfg.Embedder.NumGPU == nil || *cfg.Embedder.NumGPU != 0 {
-			t.Fatalf("num_gpu = %v, want explicit CPU placement", cfg.Embedder.NumGPU)
-		}
-	})
-}
-
 func TestApplyEnvOverrides(t *testing.T) {
-	t.Setenv("QDRANT_ADDR", "qdrant:6334")
-	t.Setenv("EMBEDDER_MODEL", "hf.co/ggml-org/embeddinggemma-300M-GGUF:Q8_0")
+	t.Setenv("QDRANT_URL", "https://qdrant.example")
+	t.Setenv("EMBEDDER_MODEL", "@cf/test/embed")
 	t.Setenv("EMBEDDER_DIMENSIONS", "768")
 	t.Setenv("EMBEDDER_QUERY_PREFIX", "task: search result | query: ")
 	t.Setenv("EMBEDDER_DOCUMENT_PREFIX", "title: none | text: ")
@@ -109,6 +61,7 @@ func TestApplyEnvOverrides(t *testing.T) {
 	t.Setenv("RERANKER_ADAPTIVE_ENABLED", "true")
 	t.Setenv("RERANKER_ADAPTIVE_MARGIN_THRESHOLD", "0.02")
 	t.Setenv("SEMANTIC_CACHE_THRESHOLD", "0.95")
+	t.Setenv("SEMANTIC_CACHE_COLLECTION", "search_cache_staging")
 	t.Setenv("REWRITE_ENABLED", "true")
 	t.Setenv("DOCUMENTS_PATHS", "/app/source, /app/extra")
 	t.Setenv("DOCUMENTS_MODE", "mirror")
@@ -120,8 +73,8 @@ func TestApplyEnvOverrides(t *testing.T) {
 	t.Setenv("FUSION_HEADER_MATCH_BOOST", "0.01")
 	t.Setenv("FUSION_MIN_EXACT_TOKENS", "2")
 	t.Setenv("FUSION_MIN_HEADER_TOKENS", "1")
-	t.Setenv("INFERENCE_OLLAMA_KEEP_ALIVE", "90s")
-	t.Setenv("RERANKER_DEVICE", "cuda")
+	t.Setenv("GENERATOR_REQUEST_TIMEOUT", "90s")
+	t.Setenv("REWRITE_API_KEY_ENV", "CUSTOM_REWRITE_KEY")
 	t.Setenv("HISTORY_SESSION_PAGE_SIZE", "75")
 	t.Setenv("GATES_DESTRUCTIVE_MAX_CONCURRENT", "2")
 	t.Setenv("GATES_DESTRUCTIVE_QUEUE_TIMEOUT", "2s")
@@ -131,10 +84,10 @@ func TestApplyEnvOverrides(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if cfg.Qdrant.Addr != "qdrant:6334" {
-		t.Fatalf("Qdrant.Addr = %q, want qdrant:6334", cfg.Qdrant.Addr)
+	if cfg.Qdrant.URL != "https://qdrant.example" {
+		t.Fatalf("Qdrant.Addr = %q, want https://qdrant.example", cfg.Qdrant.URL)
 	}
-	if cfg.Embedder.Model != "hf.co/ggml-org/embeddinggemma-300M-GGUF:Q8_0" ||
+	if cfg.Embedder.Model != "@cf/test/embed" ||
 		cfg.Embedder.Dimensions != 768 ||
 		cfg.Embedder.QueryPrefix != "task: search result | query: " ||
 		cfg.Embedder.DocumentPrefix != "title: none | text: " {
@@ -152,6 +105,9 @@ func TestApplyEnvOverrides(t *testing.T) {
 	if cfg.SemanticCache.Threshold != 0.95 {
 		t.Fatalf("SemanticCache.Threshold = %v, want 0.95", cfg.SemanticCache.Threshold)
 	}
+	if cfg.SemanticCache.Collection != "search_cache_staging" {
+		t.Fatalf("semantic cache collection = %q, want staging collection", cfg.SemanticCache.Collection)
+	}
 	if !cfg.Rewriter.Enabled {
 		t.Fatal("Rewriter.Enabled = false, want true from REWRITE_ENABLED=true")
 	}
@@ -165,11 +121,8 @@ func TestApplyEnvOverrides(t *testing.T) {
 		cfg.Search.Fusion.ExactMatchBoost != 0.02 || cfg.Search.Fusion.HeaderMatchBoost != 0.01 || cfg.Search.Fusion.MinExactTokens != 2 {
 		t.Fatalf("Fusion overrides = %+v, want explicit calibrated knobs", cfg.Search.Fusion)
 	}
-	if cfg.Inference.Ollama.KeepAlive != 90*time.Second {
-		t.Fatalf("Ollama resource overrides = %+v, want keep_alive=90s", cfg.Inference.Ollama)
-	}
-	if cfg.Inference.Reranker.Device != "cuda" {
-		t.Fatalf("Reranker.Device = %q, want cuda", cfg.Inference.Reranker.Device)
+	if cfg.Generator.RequestTimeout != 90*time.Second || cfg.Rewriter.APIKeyEnv != "CUSTOM_REWRITE_KEY" {
+		t.Fatal("hosted timeout and credential-name overrides were ignored")
 	}
 	if cfg.History.SessionPageSize != 75 || cfg.Gates.Destructive.MaxConcurrent != 2 || cfg.Gates.Destructive.QueueTimeout != 2*time.Second {
 		t.Fatalf("operational overrides = history=%+v gates=%+v", cfg.History, cfg.Gates.Destructive)
@@ -186,7 +139,7 @@ func TestApplyEnvRejectsMalformedValues(t *testing.T) {
 		{name: "float", env: "SEMANTIC_CACHE_THRESHOLD", value: "high"},
 		{name: "non-finite float", env: "SEMANTIC_CACHE_THRESHOLD", value: "NaN"},
 		{name: "int", env: "REWRITE_TURNS", value: "many"},
-		{name: "duration", env: "INFERENCE_OLLAMA_KEEP_ALIVE", value: "soon"},
+		{name: "duration", env: "GENERATOR_REQUEST_TIMEOUT", value: "soon"},
 		{name: "embedder dimensions", env: "EMBEDDER_DIMENSIONS", value: "wide"},
 		{name: "generator max output tokens", env: "GENERATOR_MAX_OUTPUT_TOKENS", value: "many"},
 		{name: "adaptive margin", env: "RERANKER_ADAPTIVE_MARGIN_THRESHOLD", value: "wide"},
@@ -207,8 +160,8 @@ func TestApplyEnvRejectsMalformedValues(t *testing.T) {
 
 func TestValidateRejectsInvalidAdaptiveRerankMargin(t *testing.T) {
 	cfg := Config{
-		Qdrant:   QdrantConfig{Addr: "qdrant:6334", Collection: "documents", TopK: 1},
-		Embedder: EmbedderConfig{Model: "embed", Dimensions: 3},
+		Qdrant:   QdrantConfig{URL: "https://qdrant.example", Collection: "documents", TopK: 1},
+		Embedder: EmbedderConfig{Addr: "https://embedding.example/ai", APIKeyEnv: "EMBED_KEY", Model: "embed", Dimensions: 3},
 		Chunker:  ChunkerConfig{ChunkSize: 10},
 		Reranker: RerankerConfig{AdaptiveMarginThreshold: 1.1},
 	}
@@ -229,31 +182,16 @@ func TestLoadRejectsUnknownYAMLFields(t *testing.T) {
 
 func TestValidateCentralizesProductionDefaults(t *testing.T) {
 	cfg := Config{
-		Qdrant:   QdrantConfig{Addr: "qdrant:6334", Collection: "documents", TopK: 1},
-		Embedder: EmbedderConfig{Provider: "ollama", OllamaAddr: "http://ollama:11434", Model: "embed", Dimensions: 3},
+		Qdrant:   QdrantConfig{URL: "https://qdrant.example", Collection: "documents", TopK: 1},
+		Embedder: EmbedderConfig{Addr: "https://embedding.example/ai", APIKeyEnv: "EMBED_KEY", Model: "embed", Dimensions: 3},
 		Chunker:  ChunkerConfig{ChunkSize: 10},
 	}
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}
 	if cfg.HTTP.StartupTimeout != 30*time.Second || cfg.Search.MaxTopK != 50 || cfg.Reranker.CandidateMul != 3 ||
-		cfg.Inference.Reranker.Device != "cpu" {
+		cfg.Reranker.MaxConcurrent != 1 {
 		t.Fatalf("defaults not applied centrally: %+v", cfg)
-	}
-}
-
-func TestValidateRejectsImplicitLocalRerankerDevice(t *testing.T) {
-	cfg := Config{
-		Qdrant:   QdrantConfig{Addr: "qdrant:6334", Collection: "documents", TopK: 1},
-		Embedder: EmbedderConfig{Model: "embed", Dimensions: 3},
-		Chunker:  ChunkerConfig{ChunkSize: 10},
-		Inference: InferenceConfig{
-			Profile:  "local",
-			Reranker: RerankerResourceConfig{Device: "auto"},
-		},
-	}
-	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "device must be explicit") {
-		t.Fatalf("Validate() error = %v, want explicit local device error", err)
 	}
 }
 
@@ -273,8 +211,8 @@ func TestValidateRequiresRootsForMirroredDocuments(t *testing.T) {
 
 func TestProfilingIsDisabledByDefaultAndLoopbackOnlyWhenEnabled(t *testing.T) {
 	cfg := Config{
-		Qdrant:   QdrantConfig{Addr: "qdrant:6334", Collection: "documents", TopK: 1},
-		Embedder: EmbedderConfig{Provider: "ollama", OllamaAddr: "http://ollama:11434", Model: "embed", Dimensions: 3},
+		Qdrant:   QdrantConfig{URL: "https://qdrant.example", Collection: "documents", TopK: 1},
+		Embedder: EmbedderConfig{Addr: "https://embedding.example/ai", APIKeyEnv: "EMBED_KEY", Model: "embed", Dimensions: 3},
 		Chunker:  ChunkerConfig{ChunkSize: 10},
 	}
 	if err := cfg.Validate(); err != nil {
@@ -291,41 +229,19 @@ func TestProfilingIsDisabledByDefaultAndLoopbackOnlyWhenEnabled(t *testing.T) {
 	}
 }
 
-func TestEndpointResolutionKeepsRoleConfigurationExplicit(t *testing.T) {
-	cfg := Config{
-		Embedder:  EmbedderConfig{OllamaAddr: "http://embedder:11434"},
-		Generator: GeneratorConfig{OllamaAddr: "http://generator:11434", Model: "answer-model"},
-		Rewriter:  RewriterConfig{OllamaAddr: "http://rewriter:11434", Model: "rewrite-model"},
-		Enrichment: EnrichmentConfig{Contextual: ContextualConfig{
-			Enabled:    true,
-			OllamaAddr: "http://contextual:11434",
-			Model:      "contextual-model",
-		}},
-	}
-
-	if got := cfg.GeneratorEndpoint(); got.Addr != "http://generator:11434" || got.Model != "answer-model" {
-		t.Fatalf("GeneratorEndpoint() = %+v, want explicitly configured generator endpoint", got)
-	}
-	if got := cfg.RewriterEndpoint(); got.Addr != "http://rewriter:11434" || got.Model != "rewrite-model" {
-		t.Fatalf("RewriterEndpoint() = %+v, want explicitly configured rewriter endpoint", got)
-	}
-	if got := cfg.ContextualEndpoint(); got.Addr != "http://contextual:11434" || got.Model != "contextual-model" {
-		t.Fatalf("ContextualEndpoint() = %+v, want explicitly configured contextual endpoint", got)
-	}
-}
-
 func TestRewriterRequiresExplicitEndpointWhenEnabled(t *testing.T) {
 	cfg := Config{
-		Qdrant:   QdrantConfig{Addr: "qdrant:6334", Collection: "documents", TopK: 1},
-		Embedder: EmbedderConfig{Model: "embed", Dimensions: 3},
+		Qdrant:   QdrantConfig{URL: "https://qdrant.example", Collection: "documents", TopK: 1},
+		Embedder: EmbedderConfig{Addr: "https://embedding.example/ai", APIKeyEnv: "EMBED_KEY", Model: "embed", Dimensions: 3},
 		Chunker:  ChunkerConfig{ChunkSize: 10},
 		Rewriter: RewriterConfig{Enabled: true, Model: "rewrite-model"},
 	}
-	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "rewriter.ollama_addr") {
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "rewriter.addr") {
 		t.Fatal("Validate() succeeded with enabled rewriter and empty address")
 	}
 
-	cfg.Rewriter.OllamaAddr = "http://rewriter:11434"
+	cfg.Rewriter.Addr = "https://rewriter.example/v1"
+	cfg.Rewriter.APIKeyEnv = "REWRITE_KEY"
 	cfg.Rewriter.Model = ""
 	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "rewriter.model") {
 		t.Fatal("Validate() succeeded with enabled rewriter and empty model")
@@ -340,7 +256,7 @@ func TestEnabledRolesRequireExplicitConfiguration(t *testing.T) {
 	}{
 		{
 			name: "generator address",
-			want: "generator.ollama_addr",
+			want: "generator.addr",
 			edit: func(c *Config) { c.Generator.Enabled = true; c.Generator.Model = "answer-model" },
 		},
 		{
@@ -348,7 +264,8 @@ func TestEnabledRolesRequireExplicitConfiguration(t *testing.T) {
 			want: "generator.model",
 			edit: func(c *Config) {
 				c.Generator.Enabled = true
-				c.Generator.OllamaAddr = "http://generator:11434"
+				c.Generator.Addr = "https://generator.example/v1"
+				c.Generator.APIKeyEnv = "ANSWER_KEY"
 			},
 		},
 		{
@@ -356,7 +273,8 @@ func TestEnabledRolesRequireExplicitConfiguration(t *testing.T) {
 			want: "enrichment.contextual.model",
 			edit: func(c *Config) {
 				c.Enrichment.Contextual.Enabled = true
-				c.Enrichment.Contextual.OllamaAddr = "http://contextual:11434"
+				c.Enrichment.Contextual.Addr = "https://contextual.example/v1"
+				c.Enrichment.Contextual.APIKeyEnv = "ENRICH_KEY"
 			},
 		},
 		{
@@ -367,7 +285,11 @@ func TestEnabledRolesRequireExplicitConfiguration(t *testing.T) {
 		{
 			name: "reranker model",
 			want: "reranker.model",
-			edit: func(c *Config) { c.Reranker.Enabled = true; c.Reranker.Addr = "http://reranker:5002" },
+			edit: func(c *Config) {
+				c.Reranker.Enabled = true
+				c.Reranker.Addr = "https://reranker.example/ai"
+				c.Reranker.APIKeyEnv = "RERANK_KEY"
+			},
 		},
 		{
 			name: "history collection",
@@ -384,8 +306,8 @@ func TestEnabledRolesRequireExplicitConfiguration(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := Config{
-				Qdrant:   QdrantConfig{Addr: "qdrant:6334", Collection: "documents", TopK: 1},
-				Embedder: EmbedderConfig{Model: "embed", Dimensions: 3},
+				Qdrant:   QdrantConfig{URL: "https://qdrant.example", Collection: "documents", TopK: 1},
+				Embedder: EmbedderConfig{Addr: "https://embedding.example/ai", APIKeyEnv: "EMBED_KEY", Model: "embed", Dimensions: 3},
 				Chunker:  ChunkerConfig{ChunkSize: 10},
 			}
 			tt.edit(&cfg)
@@ -396,76 +318,15 @@ func TestEnabledRolesRequireExplicitConfiguration(t *testing.T) {
 	}
 }
 
-func TestDoclingRequiresAddressWhenEnabled(t *testing.T) {
+func TestPDFRequiresAddressWhenEnabled(t *testing.T) {
 	cfg := Config{
-		Qdrant:   QdrantConfig{Addr: "qdrant:6334", Collection: "documents", TopK: 1},
-		Embedder: EmbedderConfig{Model: "embed", Dimensions: 3},
+		Qdrant:   QdrantConfig{URL: "https://qdrant.example", Collection: "documents", TopK: 1},
+		Embedder: EmbedderConfig{Addr: "https://embedding.example/ai", APIKeyEnv: "EMBED_KEY", Model: "embed", Dimensions: 3},
 		Chunker:  ChunkerConfig{ChunkSize: 10},
-		Docling:  DoclingConfig{Enabled: true},
+		PDF:      PDFConfig{Enabled: true},
 	}
-	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "docling.addr") {
-		t.Fatal("Validate() succeeded with enabled Docling and empty address")
-	}
-}
-
-func TestOllamaThinkingConfiguration(t *testing.T) {
-	cfg, err := Load("config.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, role := range []struct {
-		name, model string
-		think       *bool
-	}{
-		{"generator", cfg.Generator.Model, cfg.Generator.Think},
-		{"rewriter", cfg.Rewriter.Model, cfg.Rewriter.Think},
-		{"contextual", cfg.Enrichment.Contextual.Model, cfg.Enrichment.Contextual.Think},
-	} {
-		if role.model != "qwen3.5:4b" || role.think == nil || *role.think {
-			t.Errorf("%s must explicitly select Qwen with thinking disabled", role.name)
-		}
-	}
-	for _, env := range []string{"GENERATOR_THINK", "REWRITE_THINK", "CONTEXTUAL_THINK"} {
-		for _, value := range []string{"true", "false", "invalid"} {
-			t.Run(env+"/"+value, func(t *testing.T) {
-				t.Setenv(env, value)
-				cfg, err := Load("config.yaml")
-				if value == "invalid" {
-					if err == nil || !strings.Contains(err.Error(), env) {
-						t.Fatalf("error = %v, want invalid %s", err, env)
-					}
-					return
-				}
-				if err != nil {
-					t.Fatal(err)
-				}
-				got := map[string]*bool{"GENERATOR_THINK": cfg.Generator.Think, "REWRITE_THINK": cfg.Rewriter.Think, "CONTEXTUAL_THINK": cfg.Enrichment.Contextual.Think}[env]
-				if got == nil || *got != (value == "true") {
-					t.Fatalf("%s override = %v, want %s", env, got, value)
-				}
-			})
-		}
-	}
-	data, err := os.ReadFile("config.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var lines []string
-	for _, line := range strings.Split(string(data), "\n") {
-		if !strings.Contains(line, "think:") {
-			lines = append(lines, line)
-		}
-	}
-	path := filepath.Join(t.TempDir(), "config.yaml")
-	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")), 0600); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err = Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Generator.Think != nil || cfg.Rewriter.Think != nil || cfg.Enrichment.Contextual.Think != nil {
-		t.Fatal("omitted thinking settings must preserve the model defaults")
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "pdf.addr") {
+		t.Fatal("Validate() succeeded with enabled PDF intake and empty address")
 	}
 }
 
@@ -475,7 +336,7 @@ func TestQdrantHNSWEnvOverridesAndValidation(t *testing.T) {
 	t.Setenv("QDRANT_HNSW_FULL_SCAN_THRESHOLD", "500")
 	t.Setenv("QDRANT_INDEXING_THRESHOLD", "100")
 	t.Setenv("QDRANT_HNSW_EF", "128")
-	cfg := Config{Qdrant: QdrantConfig{Addr: "qdrant:6334", Collection: "documents", TopK: 1}}
+	cfg := Config{Qdrant: QdrantConfig{URL: "https://qdrant.example", Collection: "documents", TopK: 1}}
 	if err := cfg.applyEnv(); err != nil {
 		t.Fatal(err)
 	}
@@ -485,11 +346,79 @@ func TestQdrantHNSWEnvOverridesAndValidation(t *testing.T) {
 	}
 
 	cfg = Config{
-		Qdrant:   QdrantConfig{Addr: "qdrant:6334", Collection: "documents", TopK: 1, HnswEf: -1},
-		Embedder: EmbedderConfig{Model: "embed", Dimensions: 3},
+		Qdrant:   QdrantConfig{URL: "https://qdrant.example", Collection: "documents", TopK: 1, HnswEf: -1},
+		Embedder: EmbedderConfig{Addr: "https://embedding.example/ai", APIKeyEnv: "EMBED_KEY", Model: "embed", Dimensions: 3},
 		Chunker:  ChunkerConfig{ChunkSize: 10},
 	}
 	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "hnsw") {
 		t.Fatalf("Validate() error = %v, want negative HNSW rejection", err)
+	}
+}
+
+func TestLegacyInferenceConfigurationIsRejected(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	for _, yaml := range []string{"embedder:\n  ollama_addr: http://localhost:11434\n", "inference:\n  profile: local\n", "docling:\n  enabled: true\n"} {
+		if err := os.WriteFile(path, []byte(yaml), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(path); err == nil {
+			t.Fatalf("legacy YAML accepted: %s", yaml)
+		}
+	}
+	t.Setenv("OLLAMA_ADDR", "http://localhost:11434")
+	if _, err := Load("config.yaml"); err == nil || !strings.Contains(err.Error(), "OLLAMA_ADDR") {
+		t.Fatalf("legacy environment accepted: %v", err)
+	}
+}
+
+func TestValidateCloudCredentials(t *testing.T) {
+	t.Setenv("QDRANT_URL", "https://qdrant.example")
+	t.Setenv("QDRANT_API_KEY", "")
+	cfg, err := Load("config.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.ValidateCloudCredentials(); err == nil || !strings.Contains(err.Error(), "QDRANT_API_KEY") {
+		t.Fatalf("missing database key: %v", err)
+	}
+	t.Setenv("QDRANT_API_KEY", "database-test-key")
+	t.Setenv("CLOUDFLARE_ACCOUNT_ID", strings.Repeat("a", 32))
+	t.Setenv("CLOUDFLARE_API_TOKEN", "worker-secret")
+	t.Setenv("GROQ_API_KEY", "test-key")
+	t.Setenv("LLAMA_CLOUD_API_KEY", "")
+	if err := cfg.ValidateCloudCredentials(); err != nil {
+		t.Fatal(err)
+	}
+	cfg.PDF.Enabled = true
+	if err := cfg.ValidateCloudCredentials(); err == nil || !strings.Contains(err.Error(), "LLAMA_CLOUD_API_KEY") {
+		t.Fatalf("enabled PDF role must require its own key: %v", err)
+	}
+	if got := HostedAddress(cfg.Embedder.Addr); strings.Contains(got, "{") || !strings.Contains(got, strings.Repeat("a", 32)) {
+		t.Fatalf("Workers AI account placeholder not resolved: %s", got)
+	}
+}
+
+func TestHostedQdrantEndpoint(t *testing.T) {
+	for _, tc := range []struct {
+		url, host string
+		port      int
+	}{
+		{"https://cluster.qdrant.example/", "cluster.qdrant.example", 6334},
+		{"https://cluster.qdrant.example:443", "cluster.qdrant.example", 443},
+		{"https://[2001:db8::1]:9999", "[2001:db8::1]", 9999},
+		{"", "", 0},
+		{"cluster.qdrant.example:6334", "", 0},
+		{"http://cluster.qdrant.example:6334", "", 0},
+		{"https://cluster.qdrant.example:6333", "", 0},
+		{"https://cluster.qdrant.example:0", "", 0},
+		{"https://cluster.qdrant.example:65536", "", 0},
+		{"https://cluster.qdrant.example/collections", "", 0},
+		{"https://cluster.qdrant.example?secret=value", "", 0},
+		{"https://user:secret@cluster.qdrant.example", "", 0},
+	} {
+		host, port, err := (QdrantConfig{URL: tc.url}).GRPCEndpoint()
+		if (err != nil) != (tc.port == 0) || host != tc.host || port != tc.port {
+			t.Errorf("endpoint for %q = (%q, %d, %v), want (%q, %d)", tc.url, host, port, err, tc.host, tc.port)
+		}
 	}
 }

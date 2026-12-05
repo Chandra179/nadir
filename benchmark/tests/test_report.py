@@ -5,7 +5,8 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 
-from benchmark.report import operation_deltas, save, validate_report
+from benchmark.report import operation_deltas, save
+from eval.report import validate_report
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -71,14 +72,14 @@ class OperationDeltaTests(unittest.TestCase):
     def test_reports_work_done_between_snapshots(self):
         before = metrics(("retrieval", "success", 2, 200.0, 120.0), ("chat", "success", 1, 5000.0, 5000.0))
         after = metrics(("retrieval", "success", 10, 1000.0, 130.0), ("chat", "success", 1, 5000.0, 5000.0),
-                        ("ollama.generate.load", "success", 3, 6000.0, 4000.0))
+                        ("chat_stream", "success", 3, 6000.0, 4000.0))
         rows = {row["operation"]: row for row in operation_deltas(before, after)}
-        self.assertEqual(set(rows), {"retrieval", "ollama.generate.load"})
+        self.assertEqual(set(rows), {"retrieval", "chat_stream"})
         self.assertEqual(rows["retrieval"], {"operation": "retrieval", "outcome": "success", "count": 8,
                                              "duration_ms_sum": 800.0, "duration_ms_avg": 100.0,
                                              "lifetime_duration_ms_max": 130.0})
-        self.assertEqual(rows["ollama.generate.load"]["count"], 3)
-        self.assertEqual(rows["ollama.generate.load"]["duration_ms_avg"], 2000.0)
+        self.assertEqual(rows["chat_stream"]["count"], 3)
+        self.assertEqual(rows["chat_stream"]["duration_ms_avg"], 2000.0)
 
     def test_unavailable_or_reset_snapshots_yield_no_misleading_rows(self):
         good = metrics(("retrieval", "success", 5, 500.0, 100.0))

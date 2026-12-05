@@ -54,7 +54,7 @@ type fakeGenerator struct {
 	events []generation.Event
 	err    error
 	// gate, when set, blocks Generate (the model dial) until it is closed or
-	// the generation context ends, like Ollama loading a model.
+	// the generation context ends, like a hosted provider holding the connection.
 	gate chan struct{}
 	mu   sync.Mutex
 	got  string
@@ -395,7 +395,7 @@ func TestStartTurnGenerateStartFailureIsReportedOnTheStream(t *testing.T) {
 	h := &fakeHistory{}
 	d := NewDependencies(DependenciesConfig{
 		Searcher:  &fakeSearcher{chunks: []search.Chunk{{}}},
-		Generator: &fakeGenerator{err: errors.New("ollama down")},
+		Generator: &fakeGenerator{err: errors.New("provider down")},
 		History:   h,
 		Log:       testLogger(),
 	})
@@ -628,7 +628,7 @@ func TestStartTurnSkipsRewriteOnFirstTurnWithoutSession(t *testing.T) {
 func TestStartTurnRewriteFailureFallsBackToRawQuery(t *testing.T) {
 	h := &fakeHistory{priorTurns: []history.Turn{{Query: "prior", Answer: "answer"}}}
 	searcher := &fakeSearcher{chunks: []search.Chunk{{}}}
-	rw := &fakeRewriter{err: errors.New("ollama down")}
+	rw := &fakeRewriter{err: errors.New("provider down")}
 	d := NewDependencies(DependenciesConfig{
 		Searcher: searcher, History: h, Rewriter: rw, Log: testLogger(),
 	})
@@ -696,7 +696,7 @@ func awaitPrompt(t *testing.T, g *fakeGenerator) string {
 }
 
 // blockingGenerator emits one token, then holds the stream open until its
-// context is cancelled — a stand-in for a long Ollama generation.
+// context is cancelled — a stand-in for a long hosted generation.
 type blockingGenerator struct {
 	started chan struct{}
 }

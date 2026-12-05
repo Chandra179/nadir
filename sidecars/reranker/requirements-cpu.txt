@@ -1,4 +1,0 @@
-# CPU build: the torch CPU wheel keeps the image small.
---extra-index-url https://download.pytorch.org/whl/cpu
-torch==2.14.0+cpu
-sentence-transformers==5.2.3

@@ -50,11 +50,28 @@ func TestCachePolicyVersionIgnoresCredentialsAndMapInsertionOrder(t *testing.T) 
 		"formula": {DenseWeight: 2}, "factoid": {DenseWeight: 1},
 	}}}}
 	second := first
-	second.Embedder.APIKey = "credential"
+	second.Qdrant.URL = "https://another-cluster.example"
+	second.Embedder.APIKeyEnv = "credential"
 	second.Search.Fusion.Profiles = map[string]config.FusionProfileConfig{
 		"factoid": {DenseWeight: 1}, "formula": {DenseWeight: 2},
 	}
 	if cachePolicyVersion(&first) != cachePolicyVersion(&second) {
 		t.Fatal("equivalent retrieval policies produced different cache identities")
+	}
+}
+
+func TestCloudCollectionsIsolateDifferentEmbeddingSpaces(t *testing.T) {
+	old := config.EmbedderConfig{Model: "original", Dimensions: 768, DocumentPrefix: "title: none | text: "}
+	replacement := old
+	replacement.Model = "new"
+	for _, base := range []string{"documents", "search_cache"} {
+		before, after := vectorCollection(base, old), vectorCollection(base, replacement)
+		if before == base || before == after {
+			t.Fatalf("collection %s reused its old vector space", base)
+		}
+		replacement.APIKeyEnv = "ROTATED_KEY"
+		if vectorCollection(base, replacement) != after {
+			t.Fatal("rotating a credential must not change vector identity")
+		}
 	}
 }

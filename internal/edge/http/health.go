@@ -11,13 +11,10 @@ import (
 // state. The platform readiness Module is mapped to this contract by the
 // composition root, keeping HTTP independent of platform policy types.
 type ReadinessCheck struct {
-	Ready       bool   `json:"ready"`
-	Model       string `json:"model,omitempty"`
-	LoadedModel string `json:"loaded_model,omitempty"`
-	Backend     string `json:"backend,omitempty"`
-	Device      string `json:"device,omitempty"`
-	Error       string `json:"error,omitempty"`
-	Details     string `json:"details,omitempty"`
+	Ready   bool   `json:"ready"`
+	Model   string `json:"model,omitempty"`
+	Error   string `json:"error,omitempty"`
+	Details string `json:"details,omitempty"`
 }
 
 // ReadinessReport is the HTTP representation of the complete dependency

@@ -206,7 +206,9 @@ class ApiClient:
             "files": (filename, raw, mimetypes.guess_type(path.name)[0] or "application/octet-stream"),
         })
         if result.get("failed", 0) or result.get("processed", 0) < 1 or result.get("skipped", 0):
-            raise BenchmarkError("upload did not complete fresh indexing")
+            detail = next((file["error"] for file in (result.get("files") or [])
+                           if file.get("error")), "")
+            raise BenchmarkError("upload did not complete fresh indexing" + (f": {detail}" if detail else ""))
         return Measurement()
 
     def cleanup(self) -> list[str]:

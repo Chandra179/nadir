@@ -2,9 +2,11 @@ package history
 
 import (
 	"context"
+	"os"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	qdrant "github.com/qdrant/go-client/qdrant"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -26,7 +28,11 @@ func testDependencies(t *testing.T) *dependencies {
 		t.Skip("skipping qdrant integration test in -short mode")
 	}
 
-	conn, err := grpc.NewClient("localhost:6334", grpc.WithTransportCredentials(insecure.NewCredentials()))
+	addr := os.Getenv("QDRANT_TEST_ADDR")
+	if addr == "" {
+		t.Skip("set QDRANT_TEST_ADDR to run Qdrant history integration tests")
+	}
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		t.Skipf("qdrant dial unavailable: %v", err)
 	}
@@ -38,9 +44,16 @@ func testDependencies(t *testing.T) *dependencies {
 		t.Skipf("qdrant unreachable: %v", err)
 	}
 
+	clients := qdrantutil.NewClients(conn)
+	collection := "nadir_history_test_" + uuid.NewString()
+	t.Cleanup(func() {
+		cleanup, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stop()
+		_, _ = clients.Collections.Delete(cleanup, &qdrant.DeleteCollection{CollectionName: collection})
+	})
 	deps, err := NewDependencies(DependenciesConfig{
-		Clients:    qdrantutil.NewClients(conn),
-		Collection: "chat_history_test",
+		Clients:    clients,
+		Collection: collection,
 		Dimensions: testDimensions,
 	})
 	if err != nil {
@@ -152,5 +165,36 @@ func TestDeleteAllSessionsRemovesOnlyChatRecords(t *testing.T) {
 	}
 	if len(sessions) != 0 {
 		t.Fatalf("DeleteAllSessions left sessions behind: %+v", sessions)
+	}
+}
+
+type existingHistoryCollection struct {
+	qdrant.CollectionsClient
+}
+
+func (existingHistoryCollection) Get(context.Context, *qdrant.GetCollectionInfoRequest, ...grpc.CallOption) (*qdrant.GetCollectionInfoResponse, error) {
+	return &qdrant.GetCollectionInfoResponse{
+		Result: &qdrant.CollectionInfo{
+			Config: &qdrant.CollectionConfig{
+				Params: &qdrant.CollectionParams{
+					VectorsConfig: &qdrant.VectorsConfig{
+						Config: &qdrant.VectorsConfig_Params{
+							Params: &qdrant.VectorParams{Size: 384, Distance: qdrant.Distance_Cosine},
+						},
+					},
+				},
+			},
+		},
+	}, nil
+}
+
+func TestHistoryAdoptsExistingVectorSizeBeforeWriting(t *testing.T) {
+	store := &dependencies{name: "chat_history", collection: existingHistoryCollection{},
+		dimensions: 1, placeholder: placeholderVector(1)}
+	if err := store.EnsureCollection(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.placeholder) != 384 || store.placeholder[0] != 1 {
+		t.Fatalf("history placeholder uses %d dimensions, want existing 384", len(store.placeholder))
 	}
 }

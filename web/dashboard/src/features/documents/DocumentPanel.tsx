@@ -25,7 +25,7 @@ export default function DocumentPanel({ revision }: { revision: number }) {
             <h2 className="font-semibold text-sm">{status ? `${status.count} indexed files` : "Indexed files"}</h2>
             <button type="button" onClick={() => void refresh()} disabled={loading} className="text-xs text-[#2f5d50]">{loading ? "Loading…" : "Refresh"}</button>
           </div>
-          <p className="text-xs text-[#8b8f81] mt-2">Upload Markdown using the paperclip below. PDF import requires Docling to be enabled.</p>
+          <p className="text-xs text-[#8b8f81] mt-2">Upload Markdown using the paperclip below. PDF import requires hosted PDF intake to be enabled.</p>
           {error && <p role="alert" className="text-xs text-[#b04a3f] mt-2">{error}</p>}
           {status && <ul className="mt-3 space-y-1 text-xs break-all">{status.documents.map((file) => <li key={file.file_path}>{file.file_path}</li>)}</ul>}
           {status?.count === 0 && <p className="text-xs mt-3">No documents indexed yet.</p>}

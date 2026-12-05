@@ -6,6 +6,8 @@ import (
 	"sync"
 
 	qdrant "github.com/qdrant/go-client/qdrant"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"nadir/internal/providers/qdrant/shared"
 )
@@ -25,8 +27,7 @@ const (
 type DependenciesConfig struct {
 	Clients    qdrantutil.Clients
 	Collection string
-	// Dimensions is the dense vector size of the history collection. It must
-	// match the collection, which shares the document embedding dimensions.
+	// Dimensions is the placeholder vector size for a new history collection.
 	Dimensions   int
 	TurnPageSize int
 }
@@ -71,6 +72,24 @@ func NewDependencies(cfg DependenciesConfig) (*dependencies, error) {
 // EnsureCollection creates or validates the chat-history collection through
 // the shared Qdrant infrastructure while keeping history's index schema local.
 func (d *dependencies) EnsureCollection(ctx context.Context) error {
+	info, err := d.collection.Get(ctx, &qdrant.GetCollectionInfoRequest{CollectionName: d.name})
+	if err == nil {
+		// History is filtered by payload, so retain its existing vector
+		// shape independently of the active document embedding profile.
+		dimensions := int(info.GetResult().GetConfig().GetParams().GetVectorsConfig().GetParams().GetSize())
+		if dimensions <= 0 {
+			return fmt.Errorf("history collection %q lacks a dense vector", d.name)
+		}
+		if err := qdrantutil.ValidateDenseCollection(d.name, info.GetResult(), dimensions); err != nil {
+			return err
+		}
+		d.placeholder = placeholderVector(dimensions)
+		return nil
+	}
+	if status.Code(err) != codes.NotFound {
+		return fmt.Errorf("get history collection: %w", err)
+	}
+
 	return qdrantutil.EnsureDenseCollection(ctx, qdrantutil.Clients{
 		Points:      d.points,
 		Collections: d.collection,

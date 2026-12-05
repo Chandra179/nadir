@@ -2,7 +2,7 @@ package server
 
 import (
 	"context"
-	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,43 +10,40 @@ import (
 	"time"
 
 	"nadir/internal/bootstrap/readiness"
+	"nadir/internal/providers/chatcompletion"
 )
 
-func TestReadinessUsesEachEnabledModelEndpointWithoutInference(t *testing.T) {
-	var calls []string
-	endpoint := func(installed string) *httptest.Server {
+func TestReadinessUsesHostedCatalogWithoutInference(t *testing.T) {
+	calls := make(chan string, 3)
+	endpoint := func(model string) *httptest.Server {
 		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path != "/api/show" {
-				t.Errorf("readiness must not start inference: %s", r.URL.Path)
+			if r.Method != http.MethodGet || r.URL.Path != "/v1/models" || r.Header.Get("Authorization") != "Bearer test-key" {
+				t.Errorf("unexpected readiness request: %s %s", r.Method, r.URL.Path)
 			}
-			var body struct {
-				Model string `json:"model"`
-			}
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			calls = append(calls, body.Model)
-			if body.Model != installed {
-				w.WriteHeader(404)
-				return
-			}
-			_, _ = w.Write([]byte(`{"details":{"family":"gemma"}}`))
+			calls <- model
+			fmt.Fprintf(w, `{"data":[{"id":%q}]}`, model)
 		}))
 	}
 	generator := endpoint("answers")
 	defer generator.Close()
 	rewriter := endpoint("another-model")
 	defer rewriter.Close()
+	gen := chatcompletion.New(generator.URL+"/v1", "test-key", "answers", time.Second, 512)
+	rw := chatcompletion.New(rewriter.URL+"/v1", "test-key", "followups", time.Second, 128)
 	deps := []readiness.Dependency{
-		{Name: "generator", Probe: modelReadiness(generator.URL, "answers", time.Second)},
-		{Name: "rewriter", Probe: modelReadiness(rewriter.URL, "followups", time.Second)},
+		{Name: "generator", Probe: hostedModel("answers", "", gen.Check)},
+		{Name: "rewriter", Probe: hostedModel("followups", "", rw.Check)},
 	}
 	report := readiness.NewDependencies(readiness.DependenciesConfig{Dependencies: deps}).Check(context.Background())
-	if report.Ready || !report.Checks["generator"].Ready || report.Checks["generator"].Model != "answers" || !strings.Contains(report.Checks["rewriter"].Error, "ollama pull followups") {
-		t.Fatalf("missing enabled role must block readiness with its own installation hint: %+v", report)
+	if report.Ready || !report.Checks["generator"].Ready || report.Checks["generator"].Model != "answers" ||
+		!strings.Contains(report.Checks["rewriter"].Error, "followups") || len(calls) != 2 {
+		t.Fatalf("unexpected hosted readiness report: %+v", report)
 	}
+	<-calls
+	<-calls
 	deps[1].Disabled = true
-	calls = nil
 	report = readiness.NewDependencies(readiness.DependenciesConfig{Dependencies: deps}).Check(context.Background())
-	if !report.Ready || len(calls) != 1 || calls[0] != "answers" {
-		t.Fatalf("disabled role was probed: %+v calls=%v", report, calls)
+	if !report.Ready || len(calls) != 1 || <-calls != "answers" {
+		t.Fatalf("disabled role was probed: %+v", report)
 	}
 }

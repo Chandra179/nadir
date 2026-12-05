@@ -1,0 +1,84 @@
+// Package chatcompletion implements chat roles using the OpenAI-compatible
+// chat completions protocol.
+package chatcompletion
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"time"
+
+	"nadir/internal/providers/cloudhttp"
+)
+
+type Client struct {
+	http            *cloudhttp.Client
+	model           string
+	maxOutputTokens int
+}
+
+func New(addr, key, model string, timeout time.Duration, maxOutputTokens int) *Client {
+	return &Client{cloudhttp.New(addr, key, timeout), model, maxOutputTokens}
+}
+
+type message struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+type request struct {
+	Model               string    `json:"model"`
+	Messages            []message `json:"messages"`
+	Stream              bool      `json:"stream"`
+	Temperature         float64   `json:"temperature"`
+	MaxCompletionTokens int       `json:"max_completion_tokens"`
+	ReasoningEffort     string    `json:"reasoning_effort"`
+}
+
+func (c *Client) start(ctx context.Context, messages []message, stream bool, temperature float64) (*http.Response, error) {
+	return c.http.Post(ctx, "/chat/completions", request{
+		Model: c.model, Messages: messages, Stream: stream,
+		Temperature: temperature, MaxCompletionTokens: c.maxOutputTokens, ReasoningEffort: "none",
+	})
+}
+
+func (c *Client) complete(ctx context.Context, system, user string, temperature float64) (string, error) {
+	resp, err := c.start(ctx, []message{{"system", system}, {"user", user}}, false, temperature)
+	if err != nil {
+		return "", err
+	}
+	var result struct {
+		Choices []struct {
+			Message message `json:"message"`
+		} `json:"choices"`
+	}
+	if err := cloudhttp.Decode(resp, &result); err != nil {
+		return "", err
+	}
+	if len(result.Choices) != 1 {
+		return "", fmt.Errorf("chat completion returned %d choices, want one", len(result.Choices))
+	}
+	return result.Choices[0].Message.Content, nil
+}
+
+// Check looks up the configured model without making an inference call.
+func (c *Client) Check(ctx context.Context) error {
+	resp, err := c.http.Do(ctx, http.MethodGet, "/models", "", nil)
+	if err != nil {
+		return err
+	}
+	var result struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := cloudhttp.Decode(resp, &result); err != nil {
+		return err
+	}
+	for _, row := range result.Data {
+		if row.ID == c.model {
+			return nil
+		}
+	}
+	return fmt.Errorf("model %q is unavailable in the provider catalog", c.model)
+}

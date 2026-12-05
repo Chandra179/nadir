@@ -8,13 +8,10 @@ import "context"
 // Check is the operational result for one dependency. The fields are also
 // serialized by the HTTP transport's readiness response.
 type Check struct {
-	Ready       bool   `json:"ready"`
-	Model       string `json:"model,omitempty"`
-	LoadedModel string `json:"loaded_model,omitempty"`
-	Backend     string `json:"backend,omitempty"`
-	Device      string `json:"device,omitempty"`
-	Error       string `json:"error,omitempty"`
-	Details     string `json:"details,omitempty"`
+	Ready   bool   `json:"ready"`
+	Model   string `json:"model,omitempty"`
+	Error   string `json:"error,omitempty"`
+	Details string `json:"details,omitempty"`
 }
 
 // Report is ready only when every required dependency check succeeds.

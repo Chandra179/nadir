@@ -9,10 +9,10 @@ session, or generation policy.
 
 | If the task is about... | Start here | Also inspect |
 |---|---|---|
-| PDF-to-Markdown intake | `docling/` | `core/documents/indexing/`, configuration |
-| Ollama embeddings or LLM calls | `ollama/` | the consuming seam and config |
+| PDF-to-Markdown intake | `llamaparse/` | `core/documents/indexing/`, configuration |
+| OpenAI-compatible chat calls | `chatcompletion/` | the consuming seam and config |
 | Qdrant persistence or schema | `qdrant/` | the owning context and reset rules |
-| Cross-encoder reranking | `reranker/` | `core/retrieval/search/` |
+| Embeddings and cross-encoder reranking | `cloudflare/` | `core/retrieval/search/` |
 | A distributed event backend | a new Adapter after design approval | `core/conversation/chat/`, `docs/architecture.md` |
 
 Change an Adapter when an external request/response contract or client
@@ -24,6 +24,6 @@ a genuinely different provider, not for another function in an existing one.
 
 Adapters may depend on domain interfaces and value types, but domains must not
 depend on Adapter implementations. Wire concrete Adapters only from
-`bootstrap/server`. Keep network calls cancellable and bounded by role
+`bootstrap/server` and `bootstrap/runtime`. Keep network calls cancellable and bounded by role
 configuration. Test protocol decoding, cancellation, non-success responses,
 and malformed provider responses at the Adapter seam.

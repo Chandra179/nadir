@@ -3,6 +3,7 @@ package indexing
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -110,7 +111,7 @@ func (d *dependencies) run(ctx context.Context, files []UploadFile, options RunO
 			}
 			if strings.EqualFold(filepath.Ext(f.Name), ".pdf") {
 				if d.converter == nil {
-					err := fmt.Errorf("PDF intake is disabled; configure docling to ingest %s", f.Name)
+					err := fmt.Errorf("PDF intake is disabled; enable the hosted PDF converter to ingest %s", f.Name)
 					failFile(index, f.Name, err)
 					d.log.Warn("skipping PDF without document converter", slog.String("path", f.Name), slog.Any("error", err))
 					return
@@ -272,7 +273,7 @@ func (d *dependencies) planFile(ctx context.Context, filePath, text, sourceSHA s
 	embedInputs := make([]string, len(chunks))
 	for i := range ctxTexts {
 		embedInputs[i] = d.documentPrefix + ctxTexts[i]
-		// Clamp the dense input to the embedder's usable context so Ollama
+		// Clamp the dense input to the embedder's usable context so the provider
 		// never truncates it silently; the BM25 leg keeps the full text.
 		if d.maxInputChars > 0 {
 			embedInputs[i] = clampRunes(embedInputs[i], d.maxInputChars)
@@ -411,9 +412,9 @@ func (d *dependencies) embedWithRetry(ctx context.Context, inputs []string) ([][
 			op := func() error {
 				var e error
 				batchVecs, e = be.EmbedBatch(ctx, batch)
-				return e
+				return embeddingRetryError(e)
 			}
-			if err := backoff.RetryNotify(op, d.newBackoff(), nil); err != nil {
+			if err := backoff.RetryNotify(op, backoff.WithContext(d.newBackoff(), ctx), nil); err != nil {
 				finish(err)
 				return nil, err
 			}
@@ -432,15 +433,24 @@ func (d *dependencies) embedWithRetry(ctx context.Context, inputs []string) ([][
 		op := func() error {
 			var e error
 			vecs[i], e = d.embedder.Embed(ctx, t)
-			return e
+			return embeddingRetryError(e)
 		}
-		if err := backoff.RetryNotify(op, d.newBackoff(), nil); err != nil {
+		if err := backoff.RetryNotify(op, backoff.WithContext(d.newBackoff(), ctx), nil); err != nil {
 			finish(err)
 			return nil, fmt.Errorf("input %d: %w", i, err)
 		}
 	}
 	finish(nil)
 	return vecs, nil
+}
+
+// Authentication and quota errors need operator action or a quota reset.
+func embeddingRetryError(err error) error {
+	var status interface{ HTTPStatus() int }
+	if errors.As(err, &status) && status.HTTPStatus() >= 400 && status.HTTPStatus() < 500 {
+		return backoff.Permanent(err)
+	}
+	return err
 }
 
 const docExcerptChars = 2500

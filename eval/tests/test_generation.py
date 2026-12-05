@@ -67,23 +67,12 @@ def endpoints(mode="normal", delay=0):
         def log_message(self, *args):
             pass
 
-        def do_GET(self):
-            result = {"models": [{"name": model, "size": 100, "size_vram": 90 if mode == "cpu" else 100,
-                                  "digest": "stub", "context_length": 8192}
-                                 for model in ("selected-generator", "selected-embedding")]}
-            raw = json.dumps(result).encode()
-            self.send_response(200)
-            self.send_header("content-type", "application/json")
-            self.send_header("content-length", str(len(raw)))
-            self.end_headers()
-            self.wfile.write(raw)
-
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["content-length"])))
             requests.append((self.path, self.headers.get("authorization"), body))
             time.sleep(delay)
-            if mode == "failure":
-                self.send_response(503)
+            if mode in {"failure", "quota"}:
+                self.send_response(429 if mode == "quota" else 503)
                 self.send_header("connection", "close")
                 self.end_headers()
                 self.wfile.write(b'{"error":{"message":"model unavailable"}}')
@@ -207,22 +196,12 @@ class GenerationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no Markdown"):
             document_snapshot(self.docs)
 
-    def test_native_gpu_checks_and_cpu_failure_report(self):
-        for mode in ("normal", "cpu"):
-            with self.subTest(mode=mode), endpoints(mode) as (base, requests):
-                config = replace(self.config(base + "/v1"), gpu_only=True)
-                code, run = self.checked_run(config)
-                gpu = run.record["provenance"]["gpu"]
-                if mode == "normal":
-                    self.assertEqual(code, 0)
-                    self.assertGreater(gpu["completed_requests"]["generator"], 0)
-                    self.assertGreater(gpu["completed_requests"]["embedding"], 0)
-                    self.assertEqual(gpu["placement_checks"], 2 * sum(gpu["completed_requests"].values()))
-                else:
-                    self.assertEqual(code, 1)
-                    self.assertTrue(any("not entirely on GPU" in error for error in run.record["errors"]))
-                    self.assertEqual(requests, [])
-                shutil.rmtree(run.path)
+    def test_quota_failure_is_reported(self):
+        with endpoints("quota") as (base, requests):
+            code, run = self.checked_run(self.config(base + "/v1"))
+            self.assertEqual(code, 1)
+            self.assertTrue(requests)
+            self.assertTrue(any("429" in error for error in run.record["errors"]))
 
     def test_bounded_chunking_and_metadata(self):
         import tiktoken
@@ -261,8 +240,8 @@ class GenerationTests(unittest.TestCase):
                 generator=ModelEndpoint(base + "/v1", "different-model", "GEN_TEST_KEY"))))
 
     def test_input_defaults_and_invalid_configs(self):
-        opts = parser().parse_args(["generate", "--documents", str(self.docs), "--generator-base-url", "http://a/v1",
-            "--generator-model", "a", "--embedding-base-url", "http://b/v1", "--embedding-model", "b"])
+        opts = parser().parse_args(["generate", "--documents", str(self.docs), "--generator-base-url", "https://a/v1",
+            "--generator-model", "a", "--embedding-base-url", "https://b/v1", "--embedding-model", "b"])
         self.assertEqual((opts.size, opts.seed, opts.timeout, opts.run_timeout), (40, 42, 300, 7200))
         self.assertEqual(opts.generator_max_output_tokens, 4096)
         self.assertEqual(opts.workers, 1)

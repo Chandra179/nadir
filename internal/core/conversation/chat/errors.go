@@ -18,8 +18,12 @@ func failureMessage(action string, err error) string {
 	case "canceled":
 		return action + " was canceled. Please retry."
 	case "deadline_exceeded", "timeout":
-		return action + " timed out. Please retry when the local services are ready."
+		return action + " timed out. Please retry."
+	case "provider_authentication":
+		return action + " could not authenticate with the inference provider."
+	case "provider_quota":
+		return action + " reached the inference provider’s quota or rate limit. Try again later."
 	default:
-		return action + " failed. Please retry; if it continues, check the local service logs."
+		return action + " failed. Please retry; if it continues, check the service logs."
 	}
 }

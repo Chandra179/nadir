@@ -1,85 +1,92 @@
 # nadir
 
-Semantic document search engine. Ingests text files, chunks + embeds them locally, stores in Qdrant, serves hybrid semantic+keyword search over HTTP, with optional cross-encoder reranking and LLM answer generation.
-
-[![Nadir chat demo: import Markdown, ask questions, inspect the search and the prompt, open a citation](docs/media/rag-chat-demo.jpg)](docs/media/rag-chat-demo.mp4)
-
-A 60-second recording at 2× speed (click the picture to play): delete all chats,
-import two Markdown files, ask a question, open **Inspect** and **Inspect context
-sent to the LLM**, click a citation, ask a follow-up, then ask a question the
-documents cannot answer.
+Semantic document search engine. Ingests text files, chunks and embeds them through hosted inference, stores in Qdrant, serves hybrid semantic+keyword search over HTTP, with optional cross-encoder reranking and LLM answer generation.
 
 ## Run it (Linux or macOS)
 
-Install the tools below, then run these steps from the repository root. The
-two terminals stay open.
+Install the Go toolchain specified in [go.mod](go.mod), Bash, curl, and Python 3
+for the API launcher. Install Node.js 24 for the dashboard. The API runs on
+your machine and connects to hosted Qdrant and hosted inference services. For a
+container deployment, see the [Compose guide](deploy/compose/README.md).
+
+Run `cp .env.example .env` once, then edit the ignored `.env` file. Set
+`QDRANT_URL` to the hosted HTTPS cluster URL
+and `QDRANT_API_KEY` to its Database API key. Nadir uses TLS gRPC on port
+6334 by default. The key needs permission to create and manage Nadir’s
+collections and read and write their data. Set `GROQ_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, and
+`CLOUDFLARE_API_TOKEN` for inference. Give the Cloudflare token account-scoped Workers AI
+read and write access. For PDF intake, set `PDF_ENABLED=true` and
+`LLAMA_CLOUD_API_KEY`. Keep the Groq and Cloudflare accounts on their free
+plans. In LlamaParse select **Pause jobs** when credits run out and leave
+auto-reload off.
 
 ```bash
-# 1. Models (Ollama must be installed and running). These are the defaults in
-#    config.yaml and can be changed, see "Choose your models".
-ollama pull embeddinggemma-300m-q8
-ollama pull qwen3.5:4b
-
-# 2. Terminal A: Qdrant + API on http://localhost:8100
+# Terminal A, from the repository root. Load your settings into this shell.
+set -a
+. ./.env
+set +a
 ./scripts/local.sh
 
-# 3. Terminal B: dashboard on http://localhost:3002
+# Terminal B
 cd web/dashboard && npm ci && npm run dev
 ```
 
-Open `http://localhost:3002`, click **+** → **Import Markdown or PDF**, choose a
-`.md` file (try `eval/samples/cache.md`), then ask a question about it.
+Open `http://localhost:3002`, import a Markdown file such as
+`eval/samples/cache.md`, and ask a question about it.
 
-| | Linux | macOS |
+`make run` uses the same launcher. For a standalone launch, load the same
+environment and run `go run ./cmd/api`. The launcher waits for
+`GET /api/v1/ready` and ingests any configured source directories. The dashboard
+starts separately. If you change the API address or dashboard port, use the
+dashboard command printed by the launcher. With Compose, set
+`VITE_API_PROXY_TARGET` in the dashboard shell if you publish a different API
+port.
+
+The API keeps durable data in hosted Qdrant. Active streams, cancellation, and
+mutation gates are process-local, so run a single API replica.
+
+## Hosted models
+
+| Role | Default | Configuration |
 |---|---|---|
-| Podman | `./scripts/setup_podman_host.sh` (Ubuntu 24.04+), or your package manager | `brew install podman podman-compose`, then `podman machine init && podman machine start` |
-| Go 1.27+, Python 3.12+, Node 24 LTS | Package manager or the official installers | `brew install go python@3.12 node@24` |
-| Ollama | [ollama.com](https://ollama.com) | [ollama.com](https://ollama.com) |
+| Embeddings | Cloudflare `@cf/google/embeddinggemma-2`, 768 dimensions | `embedder` |
+| Answers and follow-up rewrites | Groq `qwen/qwen3.8-27b` with reasoning disabled | `generator`, `rewriter` |
+| Contextual enrichment (opt-in) | Groq `qwen/qwen3.8-27b` | `enrichment.contextual` |
+| Reranking (opt-in) | Cloudflare `@cf/baai/bge-reranker-base` | `reranker` |
+| PDF parsing (opt-in) | LlamaParse Agentic | `pdf` |
 
-The macOS column and `local.sh` on a Mac are untested here; Podman runs inside a
-`podman machine` VM there, see the [Compose guide](deploy/compose/README.md).
+Every role has an explicit endpoint, request timeout, and credential variable
+in [config.yaml](internal/bootstrap/configuration/config.yaml). Ragas has
+independent [configuration and model defaults](eval/README.md).
 
-## Choose your models
+## Reindex and cut over
 
-The two `ollama pull` commands pull the **defaults**, not requirements. Each model
-is set in [`config.yaml`](internal/bootstrap/configuration/config.yaml); pull
-whichever model you choose and put its name in the matching key:
+1. Start the cloud build on a staging port against the hosted Qdrant cluster.
+   Isolate staging with `QDRANT_COLLECTION`, `SEMANTIC_CACHE_COLLECTION`, and
+   `HISTORY_COLLECTION`. The API logs the physical document and cache collection
+   names. A suffix based on the embedding contract keeps the hosted vectors
+   separate from vectors produced by the previous model.
+2. Import the source directories and re-upload separately supplied originals
+   from their original files. The index stores chunks. It cannot reconstruct
+   uploaded originals or recover missing source files.
+3. Compare `GET /api/v1/documents` with the old inventory and run representative
+   retrieval questions. With the optional features enabled, check a scanned PDF,
+   a reranked query, and a streamed answer with a follow-up. Run a small
+   [Ragas evaluation](eval/README.md) with an independent reviewed dataset.
+4. Switch traffic after those checks pass. Point the cutover deployment at the
+   verified document and cache collections and the production history collection.
+   Keep the old collections during verification. If production history is in a
+   different cluster, copy its collection to the hosted cluster before switching.
 
-| Role | Config key | Default |
-|---|---|---|
-| Embeddings | `embedder.model` (and `embedder.dimensions`) | `embeddinggemma-300m-q8:latest` |
-| Answers | `generator.model` | `qwen3.5:4b` |
-| Follow-up rewriting | `rewriter.model` | `qwen3.5:4b` |
-| Index-time context (off by default) | `enrichment.contextual.model` | `qwen3.5:4b` |
-| Reranker (off by default) | `reranker.model` | `BAAI/bge-reranker-v2-m3` |
+Changing the embedding model, dimensions, or prefixes requires reingestion.
+To change contextual enrichment for an existing corpus, ingest into a new
+configured document collection and compare retrieval before switching.
 
-Changing the embedding model changes the vector size: set `embedder.dimensions` to
-match, use a new `qdrant.collection` name or reindex, and adjust the prefixes
-(`query_prefix`, `document_prefix`) that the model expects. The answer, rewriter
-and enrichment models can be changed without reindexing, except enrichment, which
-needs a reindex. The demo video and the measured results in the docs used the
-defaults.
+## Configure directory ingestion
 
-## Prerequisites
-
-| Tool | Required? | Purpose |
-|------|-----------|---------|
-| [Podman](https://podman.io) + podman-compose | **Required for the provided local/Compose flow** | Qdrant and optional containerized reranker (rootless; `./scripts/setup_podman_host.sh` sets the laptop up) |
-| Go 1.27+ | **Required** | Server + CLI |
-| Python 3.12+ | **Required for `local.sh`; sidecars require 3.12+** | Local startup config parsing, optional reranker and PDF conversion (the `numpy==2.5.2` pin needs 3.12) |
-| Node.js 24 LTS, or 22.x ≥22.12 | **Required for dashboard** | React dashboard and browser tests; Node 25 is unsupported |
-| [Ollama](https://ollama.com) | **Required** | Serves the embedding and answer models (defaults: `embeddinggemma-300m-q8`, `qwen3.5:4b`; configurable) |
-
-The default text roles use the default answer model with `think: false`. This keeps their bounded
-output budgets available for answer text and search rewrites. Each role can set
-`think: true`; omitting the setting leaves Ollama's model default in effect.
-
-## Quick start
-
-### 1. Configure your data source
-
-The default has no source directories. Upload documents using the dashboard's
-paperclip, or edit `internal/bootstrap/configuration/config.yaml` →
+Uploads are the default. To ingest source directories at startup, set
+`DOCUMENTS_PATHS` in `.env` as a comma-separated list of absolute paths, or
+edit [config.yaml](internal/bootstrap/configuration/config.yaml) →
 `documents.paths` to enable directory ingestion:
 
 ```yaml
@@ -94,29 +101,7 @@ documents:
 successful source sweep then removes indexed files missing from those
 directories. Multipart uploads never trigger mirror deletion.
 
-### 2. Start everything
-
-```bash
-./scripts/local.sh
-```
-
-This starts Qdrant and the Go API, starts the host reranker only when enabled,
-ingests source directories when configured, and blocks on the server. With
-`documents.paths: []`, it starts ready for uploads. Reranking is off
-by default. Run the React dashboard separately:
-
-```bash
-cd web/dashboard
-nvm use # if using nvm; .nvmrc selects Node 24
-npm ci
-npm run dev
-```
-
-Then open `http://localhost:3002`. Set `DASHBOARD_PORT` if that port is also
-occupied; Vite uses a strict port and will fail clearly instead of silently
-switching to a different URL.
-
-### 3. Test search
+## Test search
 
 Upload a document first, then ask about its contents:
 
@@ -130,7 +115,7 @@ The control API uses JSON requests and responses. Live generated answers are
 delivered by an SSE endpoint in the turn response; the React dashboard handles
 that stream.
 
-### 4. Include LLM answer generation
+### Include LLM answer generation
 
 Set `generate` to `true` to run answer generation over the retrieved chunks:
 

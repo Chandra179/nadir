@@ -23,7 +23,7 @@ export type Citation = {
   truncated?: boolean;
 };
 
-export type Filter = {
+type Filter = {
   file_path?: string;
   header?: string;
   source_sha?: string;

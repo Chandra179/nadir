@@ -2,63 +2,36 @@ package config
 
 import (
 	"os"
-	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
 )
 
-// The supported deployment must not silently override the model profile
-// validated in the local YAML. Addresses differ across host/container modes.
-func TestDeploymentModelDefaultsMatchLocalConfiguration(t *testing.T) {
-	data, err := os.ReadFile("config.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var local Config
-	if err := yaml.Unmarshal(data, &local); err != nil {
-		t.Fatal(err)
-	}
-	data, err = os.ReadFile("../../../deploy/compose/compose.yaml")
+func TestComposeRunsOnlyTheAPI(t *testing.T) {
+	data, err := os.ReadFile("../../../deploy/compose/compose.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var compose struct {
 		Services map[string]struct {
 			Environment map[string]string `yaml:"environment"`
-			Profiles    []string          `yaml:"profiles"`
 			DependsOn   map[string]any    `yaml:"depends_on"`
+			Volumes     []string          `yaml:"volumes"`
 		} `yaml:"services"`
+		Volumes map[string]any `yaml:"volumes"`
 	}
 	if err := yaml.Unmarshal(data, &compose); err != nil {
 		t.Fatal(err)
 	}
-	defaults := map[string]string{
-		"EMBEDDER_MODEL":           local.Embedder.Model,
-		"EMBEDDER_QUERY_PREFIX":    local.Embedder.QueryPrefix,
-		"EMBEDDER_DOCUMENT_PREFIX": local.Embedder.DocumentPrefix,
-		"GENERATOR_MODEL":          local.Generator.Model,
-		"REWRITE_MODEL":            local.Rewriter.Model,
-		"CONTEXTUAL_MODEL":         local.Enrichment.Contextual.Model,
-		"GENERATOR_THINK":          "false",
-		"REWRITE_THINK":            "false",
-		"CONTEXTUAL_THINK":         "false",
-		"RERANKER_ENABLED":         "false",
+	app, exists := compose.Services["app"]
+	if !exists || len(compose.Services) != 1 || len(app.DependsOn) != 0 || len(app.Volumes) != 0 || len(compose.Volumes) != 0 {
+		t.Fatalf("expected only the API without local storage: %+v", compose)
 	}
-	for name, want := range defaults {
-		raw := compose.Services["app"].Environment[name]
-		_, value, ok := strings.Cut(raw, ":-")
-		if !ok || !strings.HasSuffix(value, "}") || strings.TrimSuffix(value, "}") != want {
-			t.Errorf("Compose %s = %q, want default %q", name, raw, want)
+	for _, name := range []string{"QDRANT_URL", "QDRANT_API_KEY", "QDRANT_COLLECTION", "GROQ_API_KEY", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "LLAMA_CLOUD_API_KEY",
+		"GENERATOR_ADDR", "EMBEDDER_ADDR", "RERANKER_ENABLED", "CONTEXTUAL_ENABLED", "PDF_ENABLED",
+		"HISTORY_COLLECTION", "SEMANTIC_CACHE_COLLECTION", "DOCUMENTS_MODE", "QDRANT_HNSW_EF"} {
+		if want := "${" + name + ":-}"; app.Environment[name] != want {
+			t.Errorf("Compose must pass through %s and let YAML supply defaults", name)
 		}
-	}
-	if local.Reranker.Enabled {
-		t.Error("reranker must remain opt-in")
-	}
-	if _, required := compose.Services["app"].DependsOn["reranker"]; required {
-		t.Error("disabled reranker must not block API startup")
-	}
-	if p := compose.Services["reranker"].Profiles; len(p) != 1 || p[0] != "rerank" {
-		t.Errorf("reranker profile = %v", p)
 	}
 }

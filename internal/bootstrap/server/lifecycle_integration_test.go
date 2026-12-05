@@ -16,7 +16,6 @@ import (
 
 	"nadir/internal/core/conversation/chat"
 	domainhistory "nadir/internal/core/conversation/history"
-	"nadir/internal/core/embedding"
 	api "nadir/internal/edge/http"
 	qdranthistory "nadir/internal/providers/qdrant/history"
 	"nadir/internal/providers/qdrant/shared"
@@ -28,20 +27,10 @@ import (
 	"log/slog"
 )
 
-type integrationEmbedder struct{}
-
-var _ embedding.Embedder = integrationEmbedder{}
-
-func (integrationEmbedder) Embed(context.Context, string) ([]float32, error) {
-	return []float32{1, 0, 0}, nil
-}
-
-func (integrationEmbedder) Dimensions() int { return 3 }
-
 func TestQdrantHistorySurvivesHTTPRestart(t *testing.T) {
-	addr := os.Getenv("QDRANT_ADDR")
+	addr := os.Getenv("QDRANT_TEST_ADDR")
 	if addr == "" {
-		t.Skip("set QDRANT_ADDR to run Qdrant lifecycle integration tests")
+		t.Skip("set QDRANT_TEST_ADDR to run Qdrant lifecycle integration tests")
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -58,7 +47,7 @@ func TestQdrantHistorySurvivesHTTPRestart(t *testing.T) {
 	}()
 
 	history, err := qdranthistory.NewDependencies(qdranthistory.DependenciesConfig{
-		Clients: clients, Collection: collection, Embedder: integrationEmbedder{},
+		Clients: clients, Collection: collection, Dimensions: 1,
 	})
 	if err != nil {
 		t.Fatal(err)

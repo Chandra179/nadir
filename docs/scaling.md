@@ -1,10 +1,14 @@
 # Scaling
 
-What limits Nadir today, and what to change at each step. Numbers come from
-the [evaluation log](evaluation-log.md) and the October 8 benchmark. Anything
-not measured is marked **not measured**.
+The current setup uses hosted inference. Measure provider quota consumption and
+latency with the [benchmark](../benchmark/README.md) before changing concurrency.
+Follow-up rewriting can add a chat call, and contextual enrichment can add one
+call per chunk during indexing.
 
-## Measured limits
+## Historical local-model measurements
+
+The [evaluation log](evaluation-log.md) and October 8 benchmark measured a
+previous deployment. These figures describe that test environment.
 
 Test machine: 12 CPU threads, 15 GB RAM, one 6 GB laptop GPU. Corpus: 13
 documents. Load: 1, 2 and 4 simultaneous users.
@@ -16,7 +20,7 @@ documents. Load: 1, 2 and 4 simultaneous users.
 | Answer grading | A small local grader mis-scored correct answers | GPU memory |
 | Larger corpus, more than 4 users, cold start | **Not measured** | Unknown |
 
-## What more hardware does and does not fix
+## Historical hardware observations
 
 - More or faster GPUs raise **throughput** (more users at once). They only
   shorten a **single** answer if each GPU is faster than the current one.
@@ -28,7 +32,7 @@ documents. Load: 1, 2 and 4 simultaneous users.
 - Methods that add model calls per question (corrective RAG, self-checking)
   add latency on any hardware.
 
-## Steps, in order
+## Historical scaling options
 
 | Step | Change | Do it when | Unblocks |
 |---|---|---|---|

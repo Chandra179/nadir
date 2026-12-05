@@ -15,7 +15,7 @@ import gevent
 import requests
 
 from test_api import StubAPI
-from benchmark.report import validate_report
+from eval.report import validate_report
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -58,6 +58,8 @@ class CliTests(unittest.TestCase):
                 metadata = report["runs"][0]
                 self.assertEqual(metadata["inputs"]["workload"], workload)
                 self.assertEqual(metadata["provenance"]["corpus_before"]["count"], 1)
+                self.assertEqual(metadata["provenance"]["readiness"]["checks"]["embedding"]["model"],
+                                 "@cf/google/embeddinggemma-2")
                 self.assertIn("metrics_after", metadata["provenance"])
                 self.assertEqual(metadata["inputs"]["users"], 1)
                 self.assertEqual(metadata["inputs"]["spawn_rate"], 1)
@@ -105,7 +107,9 @@ class CliTests(unittest.TestCase):
         self.stub.ready = False
         completed, output = self.run_suite("not-ready", "--query", "question")
         self.assertNotEqual(completed.returncode, 0)
-        self.assertEqual(json.loads((output / "report.json").read_text())["runs"][0]["status"], "failed")
+        run = json.loads((output / "report.json").read_text())["runs"][0]
+        self.assertEqual(run["status"], "failed")
+        self.assertFalse(run["provenance"]["readiness"]["checks"]["embedding"]["ready"])
         self.assertFalse(any(path == "/api/v1/turns" for _, path, _ in self.stub.records))
 
     def test_help_exposes_native_and_workload_options(self):

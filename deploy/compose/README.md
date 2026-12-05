@@ -1,62 +1,41 @@
-# Podman Compose deployment
+# Compose
 
-The base file is the supported portable backend deployment: rootless Podman on
-Linux, or Podman inside a `podman machine` VM on macOS and Windows. It runs the
-Go API, Qdrant, and a CPU reranker. The React dashboard runs separately with
-the local Node.js toolchain. The API reaches host Ollama through
-`host.containers.internal:11434`, which Podman injects automatically.
+Compose runs one Go API container. Durable data lives in hosted Qdrant, and
+inference runs through the configured cloud endpoints. The dashboard runs
+separately.
 
-One-time host setup (engine, rootless IDs, newest `podman-compose` provider,
-NVIDIA CDI):
+From the repository root, copy `.env.example` to `.env` and fill in the hosted
+credentials. Set `QDRANT_URL=https://<cluster-endpoint>` and
+`QDRANT_API_KEY` using the cluster’s Database API key. Nadir uses TLS gRPC
+on port 6334 unless you specify a gRPC port in the URL. Fill in the Groq and
+Cloudflare credentials in the same file. Compose reads `.env` for
+interpolation when run from the repository root. Then run:
 
-```bash
-./scripts/setup_podman_host.sh
-```
-
-The API container's healthcheck uses `/api/v1/ready`, so it stays unhealthy
-until Qdrant, the configured Ollama embedding model, and the enabled reranker
-are usable. `/api/v1/health` remains the dependency-free liveness endpoint.
-
-```bash
+```sh
 podman compose -f deploy/compose/compose.yaml up -d --build
+curl -fsS http://127.0.0.1:8100/api/v1/ready
 ```
 
-The base stack starts without a source directory and accepts file uploads
-using the dashboard's paperclip. For optional directory ingestion, provide
-an existing absolute host path and layer the source override:
+The API checks Qdrant and model catalogs without running inference. Send an
+actual query to verify inference capacity. Enable optional hosted reranking,
+enrichment, or PDF intake through the variables in `.env.example`. If you
+change a role’s `*_API_KEY_ENV` name, pass the corresponding secret into the
+`app` container in a Compose override.
 
-```bash
-DOCUMENTS_DIR=/absolute/path/to/documents podman compose \
-  -f deploy/compose/compose.yaml -f deploy/compose/compose.sources.yaml up -d --build
+To mount an existing source directory, set an absolute `DOCUMENTS_DIR` and
+add the sources overlay. The overlay passes the mounted directory to Nadir as
+`/app/source`. Trigger ingestion after the API becomes ready:
+
+```sh
+podman compose -f deploy/compose/compose.yaml -f deploy/compose/compose.sources.yaml up -d --build
+curl -fsS -X POST http://127.0.0.1:8100/api/v1/documents
 ```
 
-The override mounts that directory at `/app/source` and sets `DOCUMENTS_PATHS`
-accordingly. Add it alongside the GPU override when both are needed. The
-sample corpus has been removed; evaluation runs require explicit source
-documents and matching question sets.
+Keep a remotely deployed API on a private network or behind access controls.
+Run one replica while stream replay, cancellation, and write coordination
+use in-process state.
 
-On Linux (or Windows WSL2) with an NVIDIA GPU, layer the GPU override for the
-reranker after generating the CDI spec:
-
-```bash
-sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml
-podman compose -f deploy/compose/compose.yaml \
-  -f deploy/compose/compose.gpu.yaml up -d --build
-```
-
-Do not apply the GPU override on macOS. Apple Silicon uses the CPU reranker;
-host Ollama can still use its native Metal acceleration.
-
-Start the dashboard locally in a second terminal:
-
-```bash
-cd web/dashboard
-npm ci
-npm run dev
-```
-
-Open `http://localhost:3002`. Set `DASHBOARD_PORT` to choose another available
-port. Vite proxies `/api/` and the SSE stream to the Go API on `localhost:8100`.
-The repository does not build or run a frontend
-container; a production deployment may serve the built `dist/` directory from
-an independently managed static host.
+Use distinct `QDRANT_COLLECTION`, `SEMANTIC_CACHE_COLLECTION`, and
+`HISTORY_COLLECTION` names for a staging stack. Consult the
+[cutover steps](../../README.md#reindex-and-cut-over) before moving an
+existing index to the hosted embedding model.
