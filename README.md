@@ -45,6 +45,43 @@ port.
 The API keeps durable data in hosted Qdrant. Active streams, cancellation, and
 mutation gates are process-local, so run a single API replica.
 
+## Private workspaces for a hosted Go API
+
+Protect the dashboard and its same-origin API with a Cloudflare Access
+application and allow only the intended users. Set
+`CLOUDFLARE_ACCESS_ISSUER` to your team URL (for example,
+`https://your-team.cloudflareaccess.com`) and `CLOUDFLARE_ACCESS_AUDIENCE` to
+the application's AUD tag. The API verifies the signed Access assertion for
+each data request. The two settings are separate from the Workers AI
+credentials. Use both settings whenever exposing Nadir to multiple users.
+
+Each person gets separate document, semantic-cache, and chat history
+collections in the same Qdrant cluster. Chat replay and cancellation use that
+person's workspace. **Delete all chats** and **Reset indexed documents**
+affect only the signed-in user. Expect up to three collections per user at
+steady state with both cache and history enabled. Existing single-user
+collections stay in Qdrant and private workspaces start empty. Re-upload
+original files into the account that should own them.
+
+Private workspaces accept uploads through the dashboard or API.
+`DOCUMENTS_PATHS` is for loopback development in single-user mode. The Go
+launcher and Compose host port bind to loopback by default. This configuration
+applies to the Go API, including behind Cloudflare Access. A Cloudflare
+Workers-native backend deployment needs its own Worker entry point.
+
+## Cloudflare Worker preview
+
+From the dashboard directory, run `npm ci` and `npm run worker:dev` to
+preview the built SPA in Wrangler. `npm run worker:check` builds the
+dashboard and validates the Worker bundle with a dry run.
+
+The Worker preview serves the dashboard and returns HTTP 501 for `/api/*`
+until the chat and document API is ported. The production deployment at
+`nadir.chan179.com` needs the Worker API, verified Cloudflare Access identity,
+private Qdrant storage, and streamed chat with replay and cancellation. Add
+the Custom Domain after those paths work in staging. Production provider
+credentials go in Worker secrets.
+
 ## Hosted models
 
 | Role | Default | Configuration |

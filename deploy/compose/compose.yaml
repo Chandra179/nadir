@@ -7,8 +7,11 @@ services:
       context: ../..
       dockerfile: Containerfile
     ports:
-      - "${NADIR_PORT:-8100}:8100"
+      - "127.0.0.1:${NADIR_PORT:-8100}:8100"
     environment:
+      HTTP_ADDR: ":8100"
+      CLOUDFLARE_ACCESS_ISSUER: "${CLOUDFLARE_ACCESS_ISSUER:-}"
+      CLOUDFLARE_ACCESS_AUDIENCE: "${CLOUDFLARE_ACCESS_AUDIENCE:-}"
       QDRANT_URL: "${QDRANT_URL:-}"
       QDRANT_API_KEY: "${QDRANT_API_KEY:-}"
       QDRANT_COLLECTION: "${QDRANT_COLLECTION:-}"

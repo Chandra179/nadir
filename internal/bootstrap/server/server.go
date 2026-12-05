@@ -14,6 +14,7 @@ import (
 	"nadir/internal/bootstrap/runtime"
 	"nadir/internal/core/conversation/chat"
 	"nadir/internal/core/conversation/generation"
+	"nadir/internal/core/conversation/rewriting"
 	"nadir/internal/edge/http"
 	"nadir/internal/providers/chatcompletion"
 	qdranthistory "nadir/internal/providers/qdrant/history"
@@ -37,7 +38,7 @@ func Server(ctx context.Context, cfg *config.Config) error {
 		Logger: log,
 	})
 
-	graph, err := runtime.NewDependencies(startupCtx, cfg, log)
+	graph, err := runtime.NewDependencies(cfg, log)
 	if err != nil {
 		log.Error("shared runtime init failed", slog.Any("error", err))
 		return fmt.Errorf("shared runtime: %w", err)
@@ -56,9 +57,93 @@ func Server(ctx context.Context, cfg *config.Config) error {
 		log.Info("hosted answer generation enabled", slog.String("model", answer.Model))
 	}
 
+	rewrite := cfg.Rewriter
+	rewriteClient := chatcompletion.New(rewrite.Addr, os.Getenv(rewrite.APIKeyEnv), rewrite.Model, rewrite.RequestTimeout, 128)
+	var rewriter rewriting.Rewriter
+	if rewrite.Enabled && cfg.History.Enabled {
+		rewriter = rewriteClient
+	}
+	contextual := cfg.Enrichment.Contextual
+
+	readinessChecker := readiness.NewDependencies(readiness.DependenciesConfig{Dependencies: []readiness.Dependency{
+		{
+			Name:  "qdrant",
+			Probe: readiness.HealthProbe(graph.QdrantHealth),
+		},
+		{Name: "embedding", Probe: hostedModel(cfg.Embedder.Model,
+			fmt.Sprintf("configured dimensions=%d", cfg.Embedder.Dimensions), graph.EmbeddingProbe)},
+		{Name: "generator", Probe: hostedModel(answer.Model, "", answerClient.Check), Disabled: !answer.Enabled},
+		{Name: "rewriter", Probe: hostedModel(rewrite.Model, "", rewriteClient.Check),
+			Disabled: !rewrite.Enabled || !cfg.History.Enabled},
+		{Name: "contextual_enrichment", Probe: hostedModel(contextual.Model, "", graph.ContextualProbe),
+			Disabled: !contextual.Enabled},
+		{Name: "reranker", Probe: hostedModel(cfg.Reranker.Model, "", graph.RerankerProbe), Disabled: !cfg.Reranker.Enabled},
+		{Name: "pdf", Disabled: !cfg.PDF.Enabled, Probe: readiness.HealthProbe(graph.PDFProbe)},
+	}})
+	ready := func(ctx context.Context) api.ReadinessReport {
+		report := readinessChecker.Check(ctx)
+		checks := make(map[string]api.ReadinessCheck, len(report.Checks))
+		for name, check := range report.Checks {
+			checks[name] = api.ReadinessCheck{
+				Ready:   check.Ready,
+				Model:   check.Model,
+				Error:   check.Error,
+				Details: check.Details,
+			}
+		}
+		return api.ReadinessReport{Ready: report.Ready, Checks: checks}
+	}
+	var handler http.Handler
+	var drain func(context.Context) error
+	if cfg.Access.Enabled() {
+		probes := api.NewRouter(http.NewServeMux(), api.NewDependencies(api.DependenciesConfig{
+			Readiness: ready, ReadinessTimeout: cfg.HTTP.ReadinessTimeout, Log: log,
+		}))
+		private := newPrivateWorkspaces(accessIdentity(cfg.Access), probes, func(ctx context.Context, subject string) (workspace, error) {
+			userCfg := scopeWorkspaceConfig(cfg, subject)
+			ctx, cancel := context.WithTimeout(ctx, cfg.HTTP.StartupTimeout)
+			defer cancel()
+			return newWorkspace(ctx, &userCfg, graph, gen, rewriter, ready, true, log)
+		}, log)
+		handler = http.NewCrossOriginProtection().Handler(private)
+		drain = private.drain
+	} else {
+		local, err := newWorkspace(startupCtx, cfg, graph, gen, rewriter, ready, false, log)
+		if err != nil {
+			return err
+		}
+		mux := http.NewServeMux()
+		mux.Handle("/debug/metrics", metricsHandler(graph.Telemetry))
+		mux.Handle("/", local.handler)
+		handler, drain = mux, local.drain
+	}
+	handler = deps.RequestLog(handler)
+	handler = middleware.Timeout(cfg.Middleware.Timeout)(handler)
+	handler = middleware.RequestID(handler)
+	handler = middleware.Recovery(log)(handler)
+
+	srv := &http.Server{
+		Addr:         cfg.HTTP.Addr,
+		Handler:      handler,
+		ReadTimeout:  cfg.HTTP.ReadTimeout,
+		WriteTimeout: cfg.HTTP.WriteTimeout,
+		IdleTimeout:  cfg.HTTP.IdleTimeout,
+	}
+
+	log.Info("http server starting", slog.String("addr", srv.Addr))
+	return runHTTPServer(ctx, srv, cfg.HTTP.ShutdownTimeout, srv.ListenAndServe, drain, log)
+}
+
+func newWorkspace(ctx context.Context, cfg *config.Config, graph *runtime.Runtime, gen generation.Generator,
+	rewriter rewriting.Rewriter, ready func(context.Context) api.ReadinessReport, private bool, log *slog.Logger) (workspace, error) {
+	storage, err := graph.NewWorkspace(ctx, cfg, log)
+	if err != nil {
+		return workspace{}, fmt.Errorf("workspace storage: %w", err)
+	}
 	chatConfig := chat.DependenciesConfig{
-		Searcher:             graph.Searcher,
+		Searcher:             storage.Searcher,
 		Generator:            gen,
+		Rewriter:             rewriter,
 		RewriteTurns:         cfg.Rewriter.Turns,
 		MaxContextTokens:     cfg.Chat.MaxContextTokens,
 		ContextWindowTokens:  cfg.Generator.ContextWindowTokens,
@@ -75,9 +160,9 @@ func Server(ctx context.Context, cfg *config.Config) error {
 	}
 
 	apiConfig := api.DependenciesConfig{
-		Ingest:                  graph.Ingest,
-		DocumentVersions:        graph.DocumentVersions,
-		Reset:                   graph.Reset,
+		Ingest:                  storage.Ingest,
+		DocumentVersions:        storage.DocumentVersions,
+		Reset:                   storage.Reset,
 		TopK:                    cfg.Qdrant.TopK,
 		MaxTopK:                 cfg.Search.MaxTopK,
 		DocumentsPaths:          cfg.Documents.Paths,
@@ -87,6 +172,7 @@ func Server(ctx context.Context, cfg *config.Config) error {
 		MaxDocumentFileBytes:    cfg.Ingest.MaxFileBytes,
 		MaxUploadBytes:          cfg.Ingest.MaxUploadBytes,
 		ReadinessTimeout:        cfg.HTTP.ReadinessTimeout,
+		Readiness:               ready,
 		Log:                     log,
 	}
 
@@ -98,8 +184,14 @@ func Server(ctx context.Context, cfg *config.Config) error {
 			TurnPageSize: cfg.History.TurnPageSize,
 		})
 		if err != nil {
+			if private {
+				return workspace{}, fmt.Errorf("history init: %w", err)
+			}
 			log.Error("history init failed", slog.Any("error", err))
-		} else if err := h.EnsureCollection(startupCtx); err != nil {
+		} else if err := h.EnsureCollection(ctx); err != nil {
+			if private {
+				return workspace{}, fmt.Errorf("history ensure collection: %w", err)
+			}
 			log.Error("history ensure collection failed", slog.Any("error", err))
 		} else {
 			// The concrete Adapter satisfies each consumer's narrow, private
@@ -110,62 +202,11 @@ func Server(ctx context.Context, cfg *config.Config) error {
 		}
 	}
 
-	rewrite := cfg.Rewriter
-	rewriteClient := chatcompletion.New(rewrite.Addr, os.Getenv(rewrite.APIKeyEnv), rewrite.Model, rewrite.RequestTimeout, 128)
-	if rewrite.Enabled && cfg.History.Enabled {
-		chatConfig.Rewriter = rewriteClient
-	}
-	contextual := cfg.Enrichment.Contextual
-
 	chatService := chat.NewDependencies(chatConfig)
 
 	apiConfig.Chat = chatService
-	readinessChecker := readiness.NewDependencies(readiness.DependenciesConfig{Dependencies: []readiness.Dependency{
-		{
-			Name:  "qdrant",
-			Probe: readiness.HealthProbe(graph.QdrantHealth),
-		},
-		{Name: "embedding", Probe: hostedModel(cfg.Embedder.Model,
-			fmt.Sprintf("configured dimensions=%d", cfg.Embedder.Dimensions), graph.EmbeddingProbe)},
-		{Name: "generator", Probe: hostedModel(answer.Model, "", answerClient.Check), Disabled: !answer.Enabled},
-		{Name: "rewriter", Probe: hostedModel(rewrite.Model, "", rewriteClient.Check),
-			Disabled: !rewrite.Enabled || !cfg.History.Enabled},
-		{Name: "contextual_enrichment", Probe: hostedModel(contextual.Model, "", graph.ContextualProbe),
-			Disabled: !contextual.Enabled},
-		{Name: "reranker", Probe: hostedModel(cfg.Reranker.Model, "", graph.RerankerProbe), Disabled: !cfg.Reranker.Enabled},
-		{Name: "pdf", Disabled: !cfg.PDF.Enabled, Probe: readiness.HealthProbe(graph.PDFProbe)},
-	}})
-	apiConfig.Readiness = func(ctx context.Context) api.ReadinessReport {
-		report := readinessChecker.Check(ctx)
-		checks := make(map[string]api.ReadinessCheck, len(report.Checks))
-		for name, check := range report.Checks {
-			checks[name] = api.ReadinessCheck{
-				Ready:   check.Ready,
-				Model:   check.Model,
-				Error:   check.Error,
-				Details: check.Details,
-			}
-		}
-		return api.ReadinessReport{Ready: report.Ready, Checks: checks}
-	}
-	apiDeps := api.NewDependencies(apiConfig)
-
-	mux := api.NewRouter(http.NewServeMux(), apiDeps)
-	mux.Handle("/debug/metrics", metricsHandler(graph.Telemetry))
-	var handler http.Handler = mux
-	handler = deps.RequestLog(handler)
-	handler = middleware.Timeout(cfg.Middleware.Timeout)(handler)
-	handler = middleware.RequestID(handler)
-	handler = middleware.Recovery(log)(handler)
-
-	srv := &http.Server{
-		Addr:         cfg.HTTP.Addr,
-		Handler:      handler,
-		ReadTimeout:  cfg.HTTP.ReadTimeout,
-		WriteTimeout: cfg.HTTP.WriteTimeout,
-		IdleTimeout:  cfg.HTTP.IdleTimeout,
-	}
-
-	log.Info("http server starting", slog.String("addr", srv.Addr))
-	return runHTTPServer(ctx, srv, cfg.HTTP.ShutdownTimeout, srv.ListenAndServe, chatService.Drain, log)
+	return workspace{
+		handler: api.NewRouter(http.NewServeMux(), api.NewDependencies(apiConfig)),
+		drain:   chatService.Drain,
+	}, nil
 }

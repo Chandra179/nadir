@@ -1,9 +1,9 @@
 # Runtime
 
 The Runtime Module is the composition seam shared by executable entry points.
-It creates one Qdrant connection, the document Adapter, embedding Adapter,
-indexing pipeline, optional semantic cache, optional reranker, and retrieval
-service. It exposes capabilities and lifecycle functions rather than storage
+It shares one Qdrant connection, hosted inference clients, and provider limits
+across workspaces. Each workspace has its own document adapter, indexing
+pipeline, optional semantic cache, and retrieval service. It exposes capabilities and lifecycle functions rather than storage
 implementations.
 
 It also creates process-local operation gates for indexing (single-writer)

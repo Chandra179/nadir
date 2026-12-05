@@ -422,3 +422,26 @@ func TestHostedQdrantEndpoint(t *testing.T) {
 		}
 	}
 }
+
+func TestPrivateWorkspacesRequireAccessIssuerAndAudience(t *testing.T) {
+	t.Setenv("QDRANT_URL", "https://qdrant.example")
+	t.Setenv("CLOUDFLARE_ACCESS_ISSUER", "https://nadir.cloudflareaccess.com/")
+	t.Setenv("CLOUDFLARE_ACCESS_AUDIENCE", "")
+	if _, err := Load("config.yaml"); err == nil {
+		t.Fatal("accepted private workspaces without an application audience")
+	}
+	t.Setenv("CLOUDFLARE_ACCESS_AUDIENCE", "test-audience")
+	cfg, err := Load("config.yaml")
+	if err != nil || !cfg.Access.Enabled() || cfg.Access.Issuer != "https://nadir.cloudflareaccess.com" {
+		t.Fatalf("expected both settings to enable private workspaces: %v", err)
+	}
+	t.Setenv("DOCUMENTS_PATHS", "/shared")
+	if _, err := Load("config.yaml"); err == nil {
+		t.Fatal("accepted server-side shared source directories in private workspace mode")
+	}
+	t.Setenv("DOCUMENTS_PATHS", "")
+	t.Setenv("CLOUDFLARE_ACCESS_ISSUER", "https://cloudflareaccess.com.example.org")
+	if _, err := Load("config.yaml"); err == nil {
+		t.Fatal("accepted an issuer outside cloudflareaccess.com")
+	}
+}

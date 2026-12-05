@@ -18,8 +18,8 @@ set -a
 . ./.env
 set +a
 
-# Dev: API and optional source ingestion (make run uses the same launcher)
-./scripts/local.sh
+# Dev: start the host API and ingest any configured source directories
+make run                         # invokes ./scripts/local.sh
 
 # Run standalone (internal/bootstrap/configuration/config.yaml, .env sourced)
 go run ./cmd/api
@@ -82,10 +82,14 @@ use `cmd/api` and the same hosted inference configuration.
 - Chunk IDs = UUIDv5 over `filePath:sourceSHA:lineStart:chunkIndex` — versioned deterministic replacement; old versions are deactivated and cleaned after the new version is active
 - Config lives in `internal/bootstrap/configuration/config.yaml`. Each hosted
   role declares `addr`, `api_key_env`, its own request timeout, and a model where
-  applicable. See `.env.example` for credentials and optional feature flags.
+  applicable. [`.env.example`](.env.example) lists the required credentials.
+  See the [setup guide](README.md#run-it-linux-or-macos) for the full startup flow.
 - `documents.paths` sets source directories. `DOCUMENTS_PATHS` is a comma-separated
   override. Physical document and cache collection names are scoped to the
   embedding contract to prevent vector mixing. Chat history has its own collection.
+- Hosted multi-user Go deployments set `CLOUDFLARE_ACCESS_ISSUER` and
+  `CLOUDFLARE_ACCESS_AUDIENCE`. The validated Access subject selects private
+  document, cache, history, and live chat state. Private workspaces use uploads.
 - Embedder task prefixes (`embedder.query_prefix`/`document_prefix`) apply at call sites, not in the embedder; changing either requires a reindex
 - The enrichment flag (`enrichment.contextual.enabled`) affects ingest only; enabling after a prior ingest requires a reindex
 - Retrieval fusion is opt-in under `search.fusion`; it uses weighted rank-RRF plus optional exact/header boosts and must be compared against the default Qdrant RRF path on current reference questions before enabling.
@@ -108,34 +112,9 @@ logs; this endpoint is diagnostic telemetry, not a distributed metrics store.
 |---------|-----------|----------|
 | Answer generation | `generator.enabled` (on by default) | Groq chat; dashboard or `POST /api/v1/turns` with `generate=true` |
 | Semantic cache | `semantic_cache.enabled` (on by default) | None (reuses Qdrant) |
-| Reranker | `reranker.enabled` (off by default) | Cloudflare Workers AI |
+| Reranker | `reranker.enabled` or `RERANKER_ENABLED=true` (off by default) | Cloudflare Workers AI |
 | Query rewriting | `rewriter.enabled` (on by default) | Groq chat; follow-up turns only (+1 LLM call); chat history enabled |
-| Contextual retrieval | `enrichment.contextual.enabled` (off by default) | Groq chat; reindex after enabling |
-| PDF document intake | `pdf.enabled` (off by default) | LlamaParse Agentic; files are converted before indexing |
+| Contextual retrieval | `enrichment.contextual.enabled` or `CONTEXTUAL_ENABLED=true` (off by default) | Groq chat; reindex after enabling |
+| PDF document intake | `pdf.enabled` or `PDF_ENABLED=true` (off by default) | LlamaParse Agentic and `LLAMA_CLOUD_API_KEY`; files are converted before indexing |
 
 The `gates` section configures `internal/bootstrap/gates` process-wide finite queues for indexing (single-writer) and destructive operations. These budgets coordinate one API process only; they do not make Chat, Indexing, or model serving distributed-safe.
-
-## Document and evaluation inputs
-
-`documents.paths` defaults to an empty list. `./scripts/local.sh` skips automatic
-ingestion until source directories are configured; upload chosen documents in
-the dashboard paperclip instead. The base Compose stack also has no source mount; use
-`deploy/compose/compose.sources.yaml` with an explicit `DOCUMENTS_DIR` for one.
-Historical evaluation assets have been removed. Markdown source inputs live in
-`eval/samples/`; generation reads them without changing or ingesting them. Use
-generation → review → collect → score: generated references are unreviewed drafts,
-and baseline measurements require a separate reviewed dataset. Draft generation uses hosted Groq and Cloudflare defaults. The separate judge
-uses GPT-OSS 120B on Groq. Start with one evaluation worker and a small corpus
-to measure provider quota consumption.
-Live evaluations require an explicit query set and matching source directories in a separate collection,
-as shown above. API performance workloads live in `benchmark/`; see its README
-for the dedicated Python environment and explicit workload inputs. `scripts/`
-contains the host API launcher. Evaluator input definitions and
-report guidance live in `eval/README.md`; synthetic fixtures are created
-inside the evaluation tests.
-
-Evaluator and Locust outputs share the versioned run-report contract in
-`eval/run-report-contract.json`. Generated reports stay in ignored `.local/`
-by default, including draft testsets, questions and generation reports. Historical data and the optional calibration tool are recoverable
-from Git revision `31c84e4` or the verified local backup recorded in the
-evaluator guide.

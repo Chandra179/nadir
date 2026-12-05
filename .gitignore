@@ -24,9 +24,6 @@ profile.cov
 go.work
 go.work.sum
 
-# env file
-.env
-
 # Editor/IDE
 # .idea/
 # .vscode/
@@ -73,3 +70,14 @@ __pycache__/
 
 # Default `go build ./cmd/api` output
 /api
+
+# Keep local environment files and Wrangler secrets out of tracked app paths.
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+
+# Local Cloudflare Workers state
+.wrangler/

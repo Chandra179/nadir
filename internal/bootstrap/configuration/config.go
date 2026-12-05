@@ -18,6 +18,7 @@ import (
 // environment overrides.
 type Config struct {
 	HTTP          HTTPConfig          `yaml:"http"`
+	Access        AccessConfig        `yaml:"access"`
 	Profiling     ProfilingConfig     `yaml:"profiling"`
 	Middleware    MiddlewareConfig    `yaml:"middleware"`
 	Documents     DocumentsConfig     `yaml:"documents"`
@@ -58,6 +59,14 @@ type HTTPConfig struct {
 	ShutdownTimeout  time.Duration `yaml:"shutdown_timeout"`
 	ReadinessTimeout time.Duration `yaml:"readiness_timeout"`
 }
+
+// AccessConfig identifies the Cloudflare Access application that authenticates the API.
+type AccessConfig struct {
+	Issuer   string `yaml:"issuer"`
+	Audience string `yaml:"audience"`
+}
+
+func (c AccessConfig) Enabled() bool { return c.Issuer != "" && c.Audience != "" }
 
 // ProfilingConfig controls the optional local pprof listener. Profiling is
 // disabled by default and, when enabled, must bind to loopback so diagnostic
@@ -316,6 +325,9 @@ func (c *Config) applyEnv() error {
 		}
 	}
 
+	c.envStr(&c.HTTP.Addr, "HTTP_ADDR")
+	c.envStr(&c.Access.Issuer, "CLOUDFLARE_ACCESS_ISSUER")
+	c.envStr(&c.Access.Audience, "CLOUDFLARE_ACCESS_AUDIENCE")
 	c.envStr(&c.Qdrant.URL, "QDRANT_URL")
 	if err := c.envBool(&c.Profiling.Enabled, "PROFILING_ENABLED"); err != nil {
 		return err
@@ -711,6 +723,19 @@ func (c *Config) Validate() error {
 	c.applyDefaults()
 	if c.Profiling.Enabled && !isLoopbackAddr(c.Profiling.Addr) {
 		return fmt.Errorf("config: profiling.addr must bind to loopback when profiling.enabled is true")
+	}
+	c.Access.Issuer = strings.TrimRight(strings.TrimSpace(c.Access.Issuer), "/")
+	c.Access.Audience = strings.TrimSpace(c.Access.Audience)
+	if c.Access.Issuer != "" || c.Access.Audience != "" {
+		issuer, err := url.Parse(c.Access.Issuer)
+		if !c.Access.Enabled() || err != nil || issuer.Scheme != "https" ||
+			!strings.HasSuffix(issuer.Host, ".cloudflareaccess.com") ||
+			issuer.User != nil || issuer.Path != "" || issuer.RawQuery != "" || issuer.ForceQuery || issuer.Fragment != "" {
+			return fmt.Errorf("config: Cloudflare Access requires an HTTPS team issuer and an application audience")
+		}
+		if len(c.Documents.Paths) > 0 || c.Documents.Mode != DocumentsModeUploadOnly {
+			return fmt.Errorf("config: private workspaces only accept browser or API uploads")
+		}
 	}
 	switch c.Documents.Mode {
 	case DocumentsModeUploadOnly:

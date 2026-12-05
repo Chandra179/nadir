@@ -6,9 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
-	"sync"
 	"time"
 
 	config "nadir/internal/bootstrap/configuration"
@@ -29,23 +27,33 @@ import (
 	"log/slog"
 )
 
-// Runtime is the shared retrieval and indexing graph. Function fields are
-// deliberately narrow Seams: callers receive capabilities without depending
-// on adapter implementations or storage lifecycle details.
-type Runtime struct {
-	Clients          qdrantutil.Clients
-	Gates            *gates.Controller
-	Telemetry        *observability.Recorder
+// Workspace owns the mutable document, retrieval, and cache state for one corpus.
+type Workspace struct {
 	Searcher         search.Retriever
 	Ingest           indexing.Ingest
 	Reset            func(context.Context) error
 	DocumentVersions func(context.Context) (map[string]string, error)
-	QdrantHealth     func(context.Context) error
-	EmbeddingProbe   func(context.Context) error
-	RerankerProbe    func(context.Context) error
-	PDFProbe         func(context.Context) error
-	ContextualProbe  func(context.Context) error
-	Close            func() error
+}
+
+// Runtime shares provider clients and process-wide limits between workspaces.
+type Runtime struct {
+	Clients         qdrantutil.Clients
+	Gates           *gates.Controller
+	Telemetry       *observability.Recorder
+	QdrantHealth    func(context.Context) error
+	EmbeddingProbe  func(context.Context) error
+	RerankerProbe   func(context.Context) error
+	PDFProbe        func(context.Context) error
+	ContextualProbe func(context.Context) error
+	Close           func() error
+
+	embedder  *cloudflare.Embedder
+	reranker  *cloudflare.Reranker
+	enricher  enrichment.Enricher
+	converter interface {
+		Convert(context.Context, string, []byte) ([]byte, error)
+	}
+	cacheWrites *gates.Runner
 }
 
 func retrievalFusionConfig(cfg config.FusionConfig) search.FusionConfig {
@@ -73,17 +81,11 @@ func retrievalFusionConfig(cfg config.FusionConfig) search.FusionConfig {
 	}
 }
 
-// NewDependencies builds the shared Qdrant, embedding, indexing, cache, and
-// retrieval graph and validates its collections before returning. The caller
-// owns the returned Runtime and must call Close when its process exits.
-func NewDependencies(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Runtime, error) {
+// NewDependencies opens the shared provider clients and process-wide gates.
+func NewDependencies(cfg *config.Config, log *slog.Logger) (*Runtime, error) {
 	if cfg == nil {
 		return nil, fmt.Errorf("runtime config is required")
 	}
-	if log == nil {
-		log = slog.New(slog.NewTextHandler(io.Discard, nil))
-	}
-
 	database, err := qdrantClientConfig(cfg.Qdrant)
 	if err != nil {
 		return nil, err
@@ -92,14 +94,6 @@ func NewDependencies(ctx context.Context, cfg *config.Config, log *slog.Logger) 
 	if err != nil {
 		return nil, fmt.Errorf("qdrant dial: %w", err)
 	}
-	closed := false
-	defer func() {
-		if !closed {
-			_ = conn.Close()
-		}
-	}()
-
-	clients := qdrantutil.NewClients(conn.Conn())
 	telemetry := observability.NewRecorder()
 	operationGates := gates.New(gates.Config{
 		Indexing: gates.OperationConfig{
@@ -112,13 +106,56 @@ func NewDependencies(ctx context.Context, cfg *config.Config, log *slog.Logger) 
 		},
 		Recorder: telemetry,
 	})
+	embedding := cfg.Embedder
+	emb := cloudflare.NewEmbedder(cloudflare.New(config.HostedAddress(embedding.Addr),
+		os.Getenv(embedding.APIKeyEnv), embedding.Model, embedding.RequestTimeout), embedding.Dimensions)
+	cacheWrites := gates.NewBackgroundRunner(2, 10*time.Second)
+	qdrantHealth := conn.Qdrant()
+	rt := &Runtime{
+		Clients:   qdrantutil.NewClients(conn.Conn()),
+		Gates:     operationGates,
+		Telemetry: telemetry,
+		QdrantHealth: func(ctx context.Context) error {
+			_, err := qdrantHealth.HealthCheck(ctx, &qdrant.HealthCheckRequest{})
+			return err
+		},
+		EmbeddingProbe: emb.Check,
+		Close: func() error {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			return errors.Join(cacheWrites.Close(ctx), conn.Close())
+		},
+		embedder:    emb,
+		cacheWrites: cacheWrites,
+	}
+	if cfg.Reranker.Enabled {
+		ranking := cfg.Reranker
+		gate := gates.NewGate(ranking.MaxConcurrent, ranking.QueueTimeout)
+		rt.reranker = cloudflare.NewReranker(cloudflare.New(config.HostedAddress(ranking.Addr),
+			os.Getenv(ranking.APIKeyEnv), ranking.Model, ranking.RequestTimeout), gate.Acquire)
+		rt.RerankerProbe = rt.reranker.Check
+		log.Info("cloud reranker enabled", slog.String("model", ranking.Model))
+	}
+	if cfg.Enrichment.Contextual.Enabled {
+		contextual := cfg.Enrichment.Contextual
+		client := chatcompletion.New(contextual.Addr, os.Getenv(contextual.APIKeyEnv),
+			contextual.Model, cfg.Enrichment.RequestTimeout, 128)
+		rt.enricher, rt.ContextualProbe = client, client.Check
+	}
+	if converter := documentIntake(cfg.PDF); converter != nil {
+		rt.converter, rt.PDFProbe = converter, converter.Check
+	}
+	return rt, nil
+}
+
+// NewWorkspace opens document and cache collections for one workspace.
+func (rt *Runtime) NewWorkspace(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Workspace, error) {
 	documentsCollection := vectorCollection(cfg.Qdrant.Collection, cfg.Embedder)
 	cacheCollection := vectorCollection(cfg.SemanticCache.Collection, cfg.Embedder)
 	log.Info("hosted vector collections", slog.String("documents", documentsCollection),
 		slog.String("semantic_cache", cacheCollection))
-	qdrantHealth := conn.Qdrant()
 	store, err := qdrantstore.NewDependencies(qdrantstore.DependenciesConfig{
-		Clients:         clients,
+		Clients:         rt.Clients,
 		Collection:      documentsCollection,
 		PrefetchMul:     cfg.Qdrant.PrefetchMul,
 		AdaptiveSignals: cfg.Reranker.AdaptiveEnabled || cfg.Search.Fusion.Enabled,
@@ -134,10 +171,7 @@ func NewDependencies(ctx context.Context, cfg *config.Config, log *slog.Logger) 
 		return nil, fmt.Errorf("qdrant store init: %w", err)
 	}
 
-	embeddingConfig := cfg.Embedder
-	emb := cloudflare.NewEmbedder(cloudflare.New(config.HostedAddress(embeddingConfig.Addr),
-		os.Getenv(embeddingConfig.APIKeyEnv), embeddingConfig.Model, embeddingConfig.RequestTimeout),
-		embeddingConfig.Dimensions)
+	emb := rt.embedder
 	if err := store.EnsureCollection(ctx, emb.Dimensions()); err != nil {
 		return nil, fmt.Errorf("qdrant ensure collection: %w", err)
 	}
@@ -145,7 +179,7 @@ func NewDependencies(ctx context.Context, cfg *config.Config, log *slog.Logger) 
 	var semanticCache cache.SemanticCache
 	if cfg.SemanticCache.Enabled {
 		backend, cacheErr := qdrantcache.NewDependencies(qdrantcache.DependenciesConfig{
-			Clients:    clients,
+			Clients:    rt.Clients,
 			Collection: cacheCollection,
 		})
 		if cacheErr != nil {
@@ -157,7 +191,7 @@ func NewDependencies(ctx context.Context, cfg *config.Config, log *slog.Logger) 
 				Backend:   backend,
 				Threshold: cfg.SemanticCache.Threshold,
 				TTL:       cfg.SemanticCache.TTL,
-				Telemetry: telemetry,
+				Telemetry: rt.Telemetry,
 				Version:   cachePolicyVersion(cfg),
 			})
 			if candidateErr != nil {
@@ -171,13 +205,6 @@ func NewDependencies(ctx context.Context, cfg *config.Config, log *slog.Logger) 
 		}
 	}
 
-	cacheWrites := gates.NewBackgroundRunner(2, 10*time.Second)
-	defer func() {
-		if !closed {
-			_ = cacheWrites.Close(context.Background())
-		}
-	}()
-	var rerankerProbe func(context.Context) error
 	searchConfig := search.DependenciesConfig{
 		Embedder:                emb,
 		Store:                   store,
@@ -185,7 +212,7 @@ func NewDependencies(ctx context.Context, cfg *config.Config, log *slog.Logger) 
 		AdaptiveRerank:          cfg.Reranker.AdaptiveEnabled,
 		AdaptiveMarginThreshold: cfg.Reranker.AdaptiveMarginThreshold,
 		SemanticCache:           semanticCache,
-		CacheWrite:              cacheWrites.Submit,
+		CacheWrite:              rt.cacheWrites.Submit,
 		QueryPrefix:             cfg.Embedder.QueryPrefix,
 		MaxQueryChars:           cfg.Search.MaxQueryChars,
 		MaxFragments:            cfg.Search.MaxFragments,
@@ -193,17 +220,11 @@ func NewDependencies(ctx context.Context, cfg *config.Config, log *slog.Logger) 
 		MaxTopK:                 cfg.Search.MaxTopK,
 		MaxChunksPerFile:        cfg.Search.MaxChunksPerFile,
 		Fusion:                  retrievalFusionConfig(cfg.Search.Fusion),
-		Telemetry:               telemetry,
+		Telemetry:               rt.Telemetry,
 		Log:                     log,
 	}
-	if cfg.Reranker.Enabled {
-		ranking := cfg.Reranker
-		gate := gates.NewGate(ranking.MaxConcurrent, ranking.QueueTimeout)
-		ranker := cloudflare.NewReranker(cloudflare.New(config.HostedAddress(ranking.Addr),
-			os.Getenv(ranking.APIKeyEnv), ranking.Model, ranking.RequestTimeout), gate.Acquire)
-		searchConfig.Reranker = ranker
-		rerankerProbe = ranker.Check
-		log.Info("cloud reranker enabled", slog.String("model", ranking.Model))
+	if rt.reranker != nil {
+		searchConfig.Reranker = rt.reranker
 	}
 
 	searcher := search.NewDependencies(searchConfig)
@@ -218,21 +239,6 @@ func NewDependencies(ctx context.Context, cfg *config.Config, log *slog.Logger) 
 		log.Info("sentence-window chunker enabled", slog.Int("window_size", cfg.Chunker.WindowSize))
 	}
 
-	var enricher enrichment.Enricher
-	var contextualProbe func(context.Context) error
-	if cfg.Enrichment.Contextual.Enabled {
-		contextual := cfg.Enrichment.Contextual
-		client := chatcompletion.New(contextual.Addr, os.Getenv(contextual.APIKeyEnv),
-			contextual.Model, cfg.Enrichment.RequestTimeout, 128)
-		enricher, contextualProbe = client, client.Check
-	}
-
-	converter := documentIntake(cfg.PDF)
-	var pdfProbe func(context.Context) error
-	if converter != nil {
-		pdfProbe = converter.Check
-	}
-
 	lifecycle := indexing.NewDocumentLifecycle()
 	var clearCache func(context.Context) error
 	if semanticCache != nil {
@@ -244,13 +250,13 @@ func NewDependencies(ctx context.Context, cfg *config.Config, log *slog.Logger) 
 		Store:             store,
 		Coordinator:       lifecycle,
 		CacheInvalidator:  semanticCache,
-		Enricher:          enricher,
-		DocumentConverter: converter,
+		Enricher:          rt.enricher,
+		DocumentConverter: rt.converter,
 		Reset:             store.DeleteAll,
 		ClearCache:        clearCache,
-		Gates:             operationGates.AcquireFunc(gates.Indexing),
-		DestructiveGate:   operationGates.AcquireFunc(gates.Destructive),
-		Telemetry:         telemetry,
+		Gates:             rt.Gates.AcquireFunc(gates.Indexing),
+		DestructiveGate:   rt.Gates.AcquireFunc(gates.Destructive),
+		Telemetry:         rt.Telemetry,
 		ContextualEnabled: cfg.Enrichment.Contextual.Enabled,
 		Retry: indexing.RetryConfig{
 			MaxAttempts:     cfg.Ingest.MaxAttempts,
@@ -267,35 +273,9 @@ func NewDependencies(ctx context.Context, cfg *config.Config, log *slog.Logger) 
 		Log:              log,
 	})
 
-	var closeOnce sync.Once
-	var closeErr error
-	closeRuntime := func() error {
-		closeOnce.Do(func() {
-			shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			backgroundErr := cacheWrites.Close(shutdownCtx)
-			closeErr = errors.Join(backgroundErr, conn.Close())
-		})
-		return closeErr
-	}
-	closed = true
-	return &Runtime{
-		Clients:          clients,
-		Gates:            operationGates,
-		Telemetry:        telemetry,
-		Searcher:         searcher,
-		Ingest:           ingestService,
-		Reset:            ingestService.DeleteAll,
+	return &Workspace{
+		Searcher: searcher, Ingest: ingestService, Reset: ingestService.DeleteAll,
 		DocumentVersions: store.GetAllFileSHAs,
-		QdrantHealth: func(ctx context.Context) error {
-			_, err := qdrantHealth.HealthCheck(ctx, &qdrant.HealthCheckRequest{})
-			return err
-		},
-		EmbeddingProbe:  emb.Check,
-		RerankerProbe:   rerankerProbe,
-		PDFProbe:        pdfProbe,
-		ContextualProbe: contextualProbe,
-		Close:           closeRuntime,
 	}, nil
 }
 

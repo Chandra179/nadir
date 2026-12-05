@@ -1,10 +1,15 @@
 # Server composition
 
 The HTTP composition root constructs the Chat, history, readiness, middleware,
-and transport graph around the shared Runtime. Shared Qdrant, embedding,
-indexing, cache, and retrieval construction belongs in `../runtime/`. This
-Module starts the HTTP server and coordinates shutdown. Business rules belong
-in their owning context; provider protocol details belong in Adapters.
+and transport graph around the shared Runtime. Shared provider clients and
+the per-workspace indexing, cache, and retrieval graph are built in
+`../runtime/`. This package starts the HTTP server and coordinates shutdown.
+
+With Cloudflare Access configured, the server verifies the application's
+signed assertion and provisions one workspace per signed-in subject. Each
+workspace has its own Qdrant document, cache, and history collections and its
+own chat lifecycle. Liveness and readiness remain available to the local
+process supervisor without creating a workspace.
 
 Shutdown is bounded by `http.shutdown_timeout`: the listener stops accepting
 new requests, active HTTP connections close gracefully, Chat generation is

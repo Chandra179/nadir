@@ -16,11 +16,17 @@ podman compose -f deploy/compose/compose.yaml up -d --build
 curl -fsS http://127.0.0.1:8100/api/v1/ready
 ```
 
+The host port is published on loopback. For a hosted Go deployment behind
+Cloudflare Access, see [Private workspaces](../../README.md#private-workspaces-for-a-hosted-go-api).
+The source mount overlay applies to single-user operation.
+
 The API checks Qdrant and model catalogs without running inference. Send an
 actual query to verify inference capacity. Enable optional hosted reranking,
-enrichment, or PDF intake through the variables in `.env.example`. If you
-change a role’s `*_API_KEY_ENV` name, pass the corresponding secret into the
-`app` container in a Compose override.
+enrichment, or PDF intake with `RERANKER_ENABLED=true`,
+`CONTEXTUAL_ENABLED=true`, or `PDF_ENABLED=true`, respectively. PDF intake
+also requires `LLAMA_CLOUD_API_KEY`. If you change a role’s `*_API_KEY_ENV`
+name, pass the corresponding secret into the `app` container in a Compose
+override.
 
 To mount an existing source directory, set an absolute `DOCUMENTS_DIR` and
 add the sources overlay. The overlay passes the mounted directory to Nadir as
