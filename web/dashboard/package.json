@@ -14,9 +14,7 @@
     "test": "vitest run --configLoader runner",
     "e2e": "playwright test",
     "e2e:live": "playwright test e2e/live.spec.ts",
-    "preview": "vite preview",
-    "worker:dev": "npm run build && wrangler dev",
-    "worker:check": "npm run build && wrangler deploy --dry-run"
+    "preview": "vite preview"
   },
   "dependencies": {
     "react": "^19.1.1",
@@ -41,7 +39,6 @@
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.70.1",
     "vite": "^8.3.1",
-    "vitest": "^5.0.3",
-    "wrangler": "4.157.0"
+    "vitest": "^5.0.3"
   }
 }

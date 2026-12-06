@@ -3,10 +3,6 @@
 .env.*
 **/.env
 **/.env.*
-.dev.vars
-.dev.vars.*
-**/.dev.vars
-**/.dev.vars.*
 .agents
 .codex
 .zcode
@@ -24,4 +20,3 @@ web/dashboard/node_modules
 web/dashboard/dist
 .local
 api
-**/.wrangler

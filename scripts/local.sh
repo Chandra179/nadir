@@ -5,6 +5,15 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$ROOT"
 
+# Load local hosted-service credentials for the common `make run` workflow.
+# Shell variables already present are kept unless .env explicitly assigns them.
+if [[ -f .env ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  source .env
+  set +a
+fi
+
 DASHBOARD_PORT="${DASHBOARD_PORT:-3002}"
 STARTUP_TIMEOUT="${LOCAL_STARTUP_TIMEOUT:-180}"
 CONFIG_PATH="${NADIR_CONFIG:-internal/bootstrap/configuration/config.yaml}"

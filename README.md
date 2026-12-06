@@ -9,7 +9,8 @@ for the API launcher. Install Node.js 24 for the dashboard. The API runs on
 your machine and connects to hosted Qdrant and hosted inference services. For a
 container deployment, see the [Compose guide](deploy/compose/README.md).
 
-Run `cp .env.example .env` once, then edit the ignored `.env` file. Set
+Run `cp .env.example .env` once, then edit the ignored `.env` file. `make run`
+and `./scripts/local.sh` load it automatically. Set
 `QDRANT_URL` to the hosted HTTPS cluster URL
 and `QDRANT_API_KEY` to its Database API key. Nadir uses TLS gRPC on port
 6334 by default. The key needs permission to create and manage Nadir’s
@@ -21,10 +22,7 @@ plans. In LlamaParse select **Pause jobs** when credits run out and leave
 auto-reload off.
 
 ```bash
-# Terminal A, from the repository root. Load your settings into this shell.
-set -a
-. ./.env
-set +a
+# Terminal A, from the repository root.
 ./scripts/local.sh
 
 # Terminal B
@@ -34,8 +32,8 @@ cd web/dashboard && npm ci && npm run dev
 Open `http://localhost:3002`, import a Markdown file such as
 `eval/samples/cache.md`, and ask a question about it.
 
-`make run` uses the same launcher. For a standalone launch, load the same
-environment and run `go run ./cmd/api`. The launcher waits for
+`make run` uses the same launcher. For a standalone launch, source `.env` into
+your shell before running `go run ./cmd/api`. The launcher waits for
 `GET /api/v1/ready` and ingests any configured source directories. The dashboard
 starts separately. If you change the API address or dashboard port, use the
 dashboard command printed by the launcher. With Compose, set
@@ -66,21 +64,7 @@ original files into the account that should own them.
 Private workspaces accept uploads through the dashboard or API.
 `DOCUMENTS_PATHS` is for loopback development in single-user mode. The Go
 launcher and Compose host port bind to loopback by default. This configuration
-applies to the Go API, including behind Cloudflare Access. A Cloudflare
-Workers-native backend deployment needs its own Worker entry point.
-
-## Cloudflare Worker preview
-
-From the dashboard directory, run `npm ci` and `npm run worker:dev` to
-preview the built SPA in Wrangler. `npm run worker:check` builds the
-dashboard and validates the Worker bundle with a dry run.
-
-The Worker preview serves the dashboard and returns HTTP 501 for `/api/*`
-until the chat and document API is ported. The production deployment at
-`nadir.chan179.com` needs the Worker API, verified Cloudflare Access identity,
-private Qdrant storage, and streamed chat with replay and cancellation. Add
-the Custom Domain after those paths work in staging. Production provider
-credentials go in Worker secrets.
+applies to the Go API, including behind Cloudflare Access.
 
 ## Hosted models
 
