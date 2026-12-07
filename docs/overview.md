@@ -8,7 +8,7 @@ tags: [system-design, llm, rag]
 links:
   github: "https://github.com/Chandra179/nadir"
 created: 2026-09-10
-updated: 2026-10-09
+updated: 2026-12-07
 ---
 
 # Nadir: Retrieval Augmented Genration
@@ -85,7 +85,27 @@ Patterns used:
 Ragas checks whether answers agree with the source text and expected answers,
 and whether search finds useful text. Scores range from 0 to 1; higher is better.
 
-### October 9, 2026 result
+### December 7, 2026 hosted evaluation (partial)
+
+The local API at `dbb1bdf` used hosted Qdrant, Cloudflare Workers AI
+`@cf/google/embeddinggemma-2` embeddings, and Groq `qwen/qwen3.8-27b` for answers.
+It captured all 33 [golden questions](../eval/golden/ragas-questions.json) against
+the 13 [sample documents](../eval/samples), with `top_k=5`, semantic cache
+bypassed, and reranking and contextual enrichment disabled.
+
+| Metric | Mean of scored items | Scored |
+|---|---:|---:|
+| Faithfulness | 0.950 | 20/33 |
+| Factual correctness (F1) | 0.716 | 19/33 |
+| Context precision | 0.984 | 19/33 |
+| Context recall | 1.000 | 19/33 |
+
+Ragas 0.4.3 used `openai/gpt-oss-120b` on Groq as its independent judge.
+Groq's daily token limit prevented 55 of 132 scores. Nineteen questions received
+all four scores. These means describe the scored subset. A migration comparison
+requires full coverage and a common judge.
+
+### October 9, 2026 local evaluation
 
 | Score | What it measures | Result |
 |---|---|---:|
