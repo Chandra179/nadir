@@ -2,9 +2,9 @@
 # Run from the production checkout as the rootless Podman user.
 set -eu
 cd "$(dirname "$0")/../.."
-[ "$PWD" = /opt/apps/nadir ] || { echo "Expected /opt/apps/nadir" >&2; exit 1; }
+[ "$PWD" = "$HOME/work/nadir" ] || { echo "Expected $HOME/work/nadir" >&2; exit 1; }
 [ "$(id -u)" != 0 ] || exit 1
-test -s .env || { echo "Configure /opt/apps/nadir/.env first." >&2; exit 1; }
+test -s .env || { echo "Configure $HOME/work/nadir/.env first." >&2; exit 1; }
 chmod 600 .env
 deploy/compose/production build dashboard
 deploy/compose/production build app

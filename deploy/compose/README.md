@@ -55,11 +55,11 @@ server for the React dashboard. The shared host proxy routes /api/* to
 [shared infrastructure setup](https://github.com/Chandra179/infra) for
 rootless Podman, lingering and the host Caddy configuration.
 
-Use the deployment account from /opt/apps/nadir. Create the private
+Use the deployment account from ~/work/nadir. Create the private
 environment file once and fill in the credentials described above.
 
 ```sh
-cd /opt/apps/nadir
+cd ~/work/nadir
 test -e .env || install -m 600 .env.example .env
 nano .env
 ```

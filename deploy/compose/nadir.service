@@ -5,10 +5,10 @@ StartLimitIntervalSec=0
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-WorkingDirectory=/opt/apps/nadir
-ExecStartPre=/usr/bin/test -s /opt/apps/nadir/.env
-ExecStart=/opt/apps/nadir/deploy/compose/production up -d --no-build
-ExecStop=/opt/apps/nadir/deploy/compose/production down
+WorkingDirectory=%h/work/nadir
+ExecStartPre=/usr/bin/test -s %h/work/nadir/.env
+ExecStart=%h/work/nadir/deploy/compose/production up -d --no-build
+ExecStop=%h/work/nadir/deploy/compose/production down
 TimeoutStartSec=180
 TimeoutStopSec=90
 Restart=on-failure
