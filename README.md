@@ -7,7 +7,7 @@ Semantic document search engine. Ingests text files, chunks and embeds them thro
 Install the Go toolchain specified in [go.mod](go.mod), Bash, curl, and Python 3
 for the API launcher. Install Node.js 24 for the dashboard. The API runs on
 your machine and connects to hosted Qdrant and hosted inference services. For a
-container deployment, see the [Compose guide](deploy/compose/README.md).
+container deployment, see the [Compose guide](deploy/compose/README.md), including the [production dashboard and API](deploy/compose/README.md#debian-13-production-deployment).
 
 Run `cp .env.example .env` once, then edit the ignored `.env` file. `make run`
 and `./scripts/local.sh` load it automatically. Set

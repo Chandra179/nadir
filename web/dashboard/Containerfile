@@ -1,0 +1,14 @@
+FROM docker.io/library/node:24-alpine AS build
+WORKDIR /dashboard
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY index.html tsconfig*.json vite.config.ts ./
+COPY src ./src
+RUN npm run build
+
+FROM docker.io/library/caddy:2-alpine
+COPY --from=build /dashboard/dist/ /srv/
+COPY Caddyfile /etc/caddy/Caddyfile
+ENV XDG_CONFIG_HOME=/tmp/config XDG_DATA_HOME=/tmp/data
+USER 1000:1000
+EXPOSE 8080
