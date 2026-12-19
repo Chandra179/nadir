@@ -345,8 +345,8 @@ export default function WorkspacePage({ google = false }: { google?: boolean }) 
       ) : sidebar}
       {documentsOpen && <DocumentPanel revision={documentRevision} onClose={() => setDocumentsOpen(false)} />}
 
-      <main className={`flex flex-col min-w-0 min-h-0 flex-1 overflow-y-auto ${mobile ? "pt-14" : ""} ${empty ? "pb-8" : ""}`}>
-        <div id="reader" ref={readerRef} className={empty ? "mt-auto shrink-0" : "flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain"}>
+      <main className={`flex flex-col min-w-0 min-h-0 flex-1 overflow-y-auto ${mobile ? "pt-14" : ""} ${empty ? "pb-8 justify-center-safe" : ""}`}>
+        <div id="reader" ref={readerRef} className={empty ? "shrink-0" : "flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain"}>
           <div id="reader-inner" className="mx-auto max-w-[768px] px-5 md:px-6 pt-8 pb-4">
             {error && <div className="feedback feedback-err mb-4" role="alert">{error}</div>}
             {empty ? (
@@ -391,16 +391,6 @@ export default function WorkspacePage({ google = false }: { google?: boolean }) 
           onUpload={upload}
           onRemoveAttachment={(name) => setAttachments((current) => current.filter((item) => item.name !== name))}
         />
-        {empty && (
-          <div className="mx-auto mb-auto flex flex-wrap justify-center gap-1 px-4 max-w-3xl">
-            {["What's the secant formula, and when do I use it instead of tangent?", "How does chunk overlap affect retrieval quality?"].map((prompt) => (
-              <button key={prompt} disabled={blocked} type="button" onClick={() => void submit(prompt, null)}
-                className="flex items-center gap-1.5 rounded-xl p-2 text-[13px] text-muted hover:bg-wash hover:text-accent">
-                <span className="text-accent"><Icon name="ArrowUpRight" size={16} /></span>{prompt}
-              </button>
-            ))}
-          </div>
-        )}
       </main>
 
       {(settingsOpen || deleteAllOpen) && (
