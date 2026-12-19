@@ -1,6 +1,12 @@
 services:
   app:
+    image: localhost/nadir_app:latest
+    cpus: "1.0"
+    mem_limit: 768m
+    restart: "on-failure:5"
     environment:
+      GOMAXPROCS: "1"
+      GOMEMLIMIT: "576MiB"
       NADIR_PRODUCTION: "true"
       GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:?Set GOOGLE_CLIENT_ID}"
       GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:?Set GOOGLE_CLIENT_SECRET}"
@@ -14,12 +20,14 @@ services:
     volumes:
       - usage:/var/lib/nadir/usage
   dashboard:
-    build:
-      context: ../../web/dashboard
-      dockerfile: Containerfile
+    image: localhost/nadir_dashboard:latest
+    cpus: "0.25"
+    mem_limit: 128m
+    environment:
+      GOMAXPROCS: "1"
     ports:
       - "127.0.0.1:3100:8080"
-    restart: unless-stopped
+    restart: "on-failure:5"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
       interval: 30s

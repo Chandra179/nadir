@@ -47,7 +47,7 @@ existing index to the hosted embedding model.
 
 ## Debian 13 production deployment
 
-The production overlay adds a Node 24 build and a non-root static file
+The production overlay adds a non-root static file
 server for the React dashboard. The shared host proxy routes /api/* to
 127.0.0.1:8100 and everything else to 127.0.0.1:3100. Keep NADIR_PORT at
 8100 and leave HOST_DOCUMENTS_PATHS unset. Run one API replica. Use the
@@ -89,8 +89,18 @@ after rollout that a signed-in test account can use a private workspace, that
 another cannot see its data and that usage survives an API restart. Local
 health checks deliberately skip identity verification.
 
-Build the two images sequentially to limit peak memory, then register
-the user service. Use the same account for builds and systemd.
+GitHub Actions tests the repository, builds both images, and publishes
+commit tags to GHCR on main. As the deployment user, log in once using
+`podman login --authfile ~/.config/containers/auth.json ghcr.io` with package
+read access. The installer verifies both revisions before restarting the
+service with `--no-build`. It checks the dashboard, API liveness, dependency
+readiness and signed-out sessions. If activation fails it restores the
+previous pair when both running containers were available.
+
+The Go API has a one-core quota, 768 MiB cap and 576 MiB Go memory target.
+The dashboard has a quarter core and 128 MiB. Both use one Go scheduler
+thread for Go execution and retry up to five failed exits. The local
+development stack still supports source builds.
 
 ```sh
 deploy/compose/install-service

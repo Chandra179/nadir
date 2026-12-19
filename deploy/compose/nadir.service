@@ -1,6 +1,7 @@
 [Unit]
 Description=Nadir API and dashboard
-StartLimitIntervalSec=0
+StartLimitIntervalSec=600
+StartLimitBurst=3
 
 [Service]
 Type=oneshot

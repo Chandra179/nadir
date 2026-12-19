@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+for url in http://127.0.0.1:3100/ http://127.0.0.1:8100/api/v1/health http://127.0.0.1:8100/api/v1/ready; do
+    status=$(curl -sS --max-time 10 --retry 12 --retry-delay 3 --retry-all-errors \
+        --retry-max-time 70 -f -o /dev/null -w '%{http_code}' "$url")
+    echo "Nadir $url returned $status"
+    [ "$status" = 200 ]
+done
+status=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:8100/api/v1/sessions)
+echo "Nadir signed-out sessions returned $status"
+[ "$status" = 401 ]

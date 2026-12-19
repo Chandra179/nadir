@@ -51,7 +51,16 @@ class ProductionCompose(unittest.TestCase):
             result = self.render(values)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertNotIn("${", result.stdout)
-            app = yaml.safe_load(result.stdout)["services"]["app"]
+            services = yaml.safe_load(result.stdout)["services"]
+            app = services["app"]
+            self.assertEqual(app["environment"]["GOMEMLIMIT"], "576MiB")
+            for name, cpu, memory in (("app", 1, "768m"), ("dashboard", 0.25, "128m")):
+                service = services[name]
+                self.assertEqual(service["image"], f"localhost/nadir_{name}:latest")
+                self.assertEqual(float(service["cpus"]), cpu)
+                self.assertEqual(service["mem_limit"], memory)
+                self.assertEqual(service["environment"]["GOMAXPROCS"], "1")
+                self.assertEqual(service["restart"], "on-failure:5")
             expected = {"NADIR_PRODUCTION": "true", "AI_DAILY_CALLS_PER_USER": "100",
                         "GATES_GENERATION_MAX_CONCURRENT": "2"} | values
             for key, value in expected.items():

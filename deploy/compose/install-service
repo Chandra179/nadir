@@ -7,11 +7,43 @@ cd "$(dirname "$0")/../.."
 secret="$HOME/.config/secrets/nadir.env"
 [ -s "$secret" ] && [ ! -L "$secret" ] || { echo "Configure $secret first." >&2; exit 1; }
 chmod 600 "$secret"
-deploy/compose/production build dashboard
-deploy/compose/production build app
+revision=$(git rev-parse --verify HEAD)
+auth="$HOME/.config/containers/auth.json"
+if [ -s "$auth" ]; then
+    export REGISTRY_AUTH_FILE="$auth"
+fi
+api="ghcr.io/chandra179/nadir-api:$revision"
+dashboard="ghcr.io/chandra179/nadir-dashboard:$revision"
+
+# Only promote a complete pair. Keep the running service intact on pull failure.
+for image in "$api" "$dashboard"; do
+    timeout -k 10 180 podman pull --retry=1 "$image"
+    actual=$(podman image inspect --format '{{ index .Labels "org.opencontainers.image.revision" }}' "$image")
+    [ "$actual" = "$revision" ] || { echo "Unexpected image revision for $image" >&2; exit 1; }
+done
+
 install -Dm644 deploy/compose/nadir.service "$HOME/.config/systemd/user/nadir.service"
 systemctl --user daemon-reload
 systemctl --user enable nadir.service
-systemctl --user restart nadir.service
-curl -fsS --retry 10 --retry-delay 2 --retry-connrefused http://127.0.0.1:3100/ -o /dev/null
-curl -fsS --retry 15 --retry-delay 3 --retry-connrefused http://127.0.0.1:8100/api/v1/ready
+
+# Use the running containers as rollback sources even after a partial tag update.
+previous_app=$(podman container inspect --format '{{.Image}}' nadir_app_1 2>/dev/null || :)
+previous_dashboard=$(podman container inspect --format '{{.Image}}' nadir_dashboard_1 2>/dev/null || :)
+if [ -n "$previous_app" ] && [ -n "$previous_dashboard" ]; then
+    podman tag "$previous_app" localhost/nadir_app:previous
+    podman tag "$previous_dashboard" localhost/nadir_dashboard:previous
+fi
+
+activate() {
+    podman tag "$1" localhost/nadir_app:latest &&
+    podman tag "$2" localhost/nadir_dashboard:latest &&
+    systemctl --user restart nadir.service &&
+    sh deploy/compose/check-service
+}
+if ! activate "$api" "$dashboard"; then
+    if [ -n "$previous_app" ] && [ -n "$previous_dashboard" ]; then
+        echo "Restoring previous Nadir images" >&2
+        activate "$previous_app" "$previous_dashboard"
+    fi
+    exit 1
+fi
