@@ -1,3 +1,4 @@
+import Icon from "../components/Icon";
 import { useEffect, useState } from "react";
 import WorkspacePage from "../features/workspace/WorkspacePage";
 import { request, streamURL } from "../lib/http";
@@ -31,18 +32,18 @@ export default function App() {
   return (
     <main className="grid min-h-full place-items-center px-6 text-center">
       <section className="max-w-sm">
-        <h1 className="font-serif-display text-5xl font-semibold">Nadir</h1>
+        <h1 className="flex items-center justify-center gap-3 text-4xl font-bold tracking-tight"><span className="text-accent"><Icon name="Layers" size={40} /></span>Nadir</h1>
         {session === null ? (
           <p className="mt-4 text-sm" role="status">Opening your workspace…</p>
         ) : session === "failed" ? (
           <p className="mt-4 text-sm" role="alert">Couldn’t reach Nadir. <a href="/" className="underline">Try again</a></p>
         ) : (
           <>
-            <p className="mt-4 text-sm text-[#5c6156]">Sign in to open your private documents and chats.</p>
+            <p className="mt-4 text-sm text-muted">Sign in to open your private documents and chats.</p>
             {new URLSearchParams(location.search).get("login") === "failed" && (
-              <p role="alert" className="mt-4 text-sm text-[#b04a3f]">Google sign-in didn’t finish. Please try again.</p>
+              <p role="alert" className="mt-4 text-sm text-danger">Google sign-in didn’t finish. Please try again.</p>
             )}
-            <a href={streamURL("/api/v1/auth/google")} className="mt-6 inline-block rounded-lg bg-[#234840] px-6 py-3 text-sm font-medium text-white hover:bg-[#16352e]">
+            <a href={streamURL("/api/v1/auth/google")} className="mt-6 inline-block rounded-lg bg-accent-dark px-6 py-3 text-sm font-medium text-white hover:bg-accent-dark">
               Sign in with Google
             </a>
           </>

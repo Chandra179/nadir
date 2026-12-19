@@ -145,7 +145,7 @@ test("runs the document, chat, edit-prune, and deletion workflows", async ({ pag
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(page.getByText("A chat")).not.toBeVisible();
 
-  await page.getByRole("button", { name: "+ New chat", exact: true }).click();
+  await page.getByRole("button", { name: "New chat", exact: true }).click();
   await composer.fill("replacement question");
   await page.getByRole("button", { name: "Send message" }).click();
   await expect(page.getByText("partial answer")).toBeVisible();

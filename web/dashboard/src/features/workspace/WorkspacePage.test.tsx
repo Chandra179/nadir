@@ -70,3 +70,60 @@ describe("WorkspacePage", () => {
     expect(screen.queryByRole("button", { name: "Dismiss bad.pdf" })).not.toBeInTheDocument();
   });
 });
+
+describe("Focus navigation", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  function workspace(mobile = false) {
+    const user = userEvent.setup();
+    vi.stubGlobal("matchMedia", () => ({
+      matches: mobile,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    let refreshes = 0;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith("/api/v1/documents")) {
+        return jsonResponse({ count: 1, documents: [{ file_path: `notes-${++refreshes}.md` }] });
+      }
+      return jsonResponse({ enabled: true, sessions: [{ id: "one", title: "Saved chat", turn_count: 1 }] });
+    }));
+    render(<WorkspacePage google />);
+    return user;
+  }
+
+  it("keeps the draft and document controls available on the collapsed rail", async () => {
+    const user = workspace();
+    expect(await screen.findByText("Saved chat")).toBeVisible();
+    expect(screen.queryByRole("banner")).not.toBeInTheDocument();
+    const draft = screen.getByRole("textbox");
+    await user.type(draft, "Keep this draft");
+    await user.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    expect(screen.queryByText("Saved chat")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Expand sidebar" })).toHaveAttribute("aria-expanded", "false");
+    await user.click(screen.getByRole("button", { name: "Documents" }));
+    expect(await screen.findByText("notes-1.md")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByText("notes-2.md")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Close documents" }));
+    await user.click(screen.getByRole("button", { name: "Chat history" }));
+    expect(screen.getByText("Saved chat")).toBeVisible();
+    expect(screen.getByRole("textbox")).toHaveValue("Keep this draft");
+  });
+
+  it("opens a mobile drawer and dismisses it for settings and new chats", async () => {
+    const user = workspace(true);
+    const open = screen.getByRole("button", { name: "Open sidebar" });
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+    await user.click(open);
+    expect(screen.getByRole("dialog", { name: "Navigation" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Open settings" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Close settings" }));
+    await user.click(open);
+    await user.click(screen.getByRole("button", { name: "New chat" }));
+    expect(open).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("heading", { name: "Ask your documents" })).toBeVisible();
+  });
+});

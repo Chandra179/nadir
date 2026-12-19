@@ -35,6 +35,15 @@ describe("TurnCard", () => {
     expect(screen.queryByText("No matching chunks.")).not.toBeInTheDocument();
   });
 
+  it("keeps retrieval inspection available below an answer", async () => {
+    const user = userEvent.setup();
+    render(<TurnCard turn={turn} onEdit={vi.fn()} />);
+    expect(screen.getByText("Search")).not.toBeVisible();
+    await user.click(screen.getByText("Retrieval and generation details"));
+    await user.click(screen.getByText("Search"));
+    expect(screen.getByRole("button", { name: /Inspect$/ })).toBeVisible();
+  });
+
   it("hands the trace area to the answer after streaming starts", () => {
     render(
       <TurnCard

@@ -1,4 +1,5 @@
-import { useId, useState } from "react";
+import Icon from "../../components/Icon";
+import { useEffect, useId, useState } from "react";
 
 import type { Citation, Result, Turn } from "../../lib/api-contract";
 
@@ -21,18 +22,23 @@ function scoreText(score: number): string {
 function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false);
 
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1400);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1400);
     } catch {
       // Clipboard access is optional in insecure browser contexts.
     }
   };
 
   return (
-    <button type="button" onClick={() => void copy()} aria-label={copied ? "Copied" : label} title={label} className="p-1.5 text-[#8b8f81] hover:text-[#20241f] rounded-md transition">
+    <button type="button" onClick={() => void copy()} aria-label={copied ? "Copied" : label} title={label} className="p-1.5 text-muted hover:text-ink rounded-md transition">
       {copied ? (
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 6L9 17l-5-5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
       ) : (
@@ -46,18 +52,14 @@ function EditIcon() {
   return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" /></svg>;
 }
 
-function DocumentIcon() {
-  return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" stroke="currentColor" strokeWidth="1.8" /><path d="M14 2v6h6M8 13h8M8 17h8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>;
-}
-
 function AttachmentCards({ files }: { files: string[] }) {
   if (!files.length) return null;
   return (
-    <div className="flex justify-end flex-wrap gap-2 mb-2">
+    <div className="flex flex-wrap gap-2 mb-2">
       {files.map((file) => (
-        <div key={file} className="w-[118px] bg-[#eeece3] border border-[#e3e2d8] rounded-[12px] px-2.5 py-2.5 flex flex-col items-start gap-2">
-          <div className="w-7 h-7 rounded-[7px] bg-[#dce8fb] text-[#2f5db0] flex items-center justify-center"><DocumentIcon /></div>
-          <div className="text-[12px] text-[#5c6156] truncate w-full">{file}</div>
+        <div key={file} className="w-[118px] bg-panel border border-line rounded-[12px] px-2.5 py-2.5 flex flex-col items-start gap-2">
+          <div className="w-7 h-7 rounded-[7px] bg-wash text-accent flex items-center justify-center"><Icon name="FileText" size={16} /></div>
+          <div className="text-[12px] text-muted truncate w-full">{file}</div>
         </div>
       ))}
     </div>
@@ -66,9 +68,9 @@ function AttachmentCards({ files }: { files: string[] }) {
 
 function EditForm({ editQuery, onEditQueryChange, onSubmit, onCancel }: { editQuery: string; onEditQueryChange: (query: string) => void; onSubmit: () => void; onCancel: () => void }) {
   return (
-    <div className="w-full max-w-[82%] mb-3.5">
+    <div className="w-full max-w-full mb-3.5">
       <form
-        className="rounded-[16px] border border-[#dcd8c9] bg-[#f7f7f4] shadow-[0_20px_40px_-26px_rgba(32,36,31,0.28)] px-[18px] pt-[14px] pb-[12px]"
+        className="composer-box px-[18px] pt-[14px] pb-[12px]"
         onSubmit={(event) => { event.preventDefault(); onSubmit(); }}
       >
         <textarea
@@ -86,8 +88,8 @@ function EditForm({ editQuery, onEditQueryChange, onSubmit, onCancel }: { editQu
           className="w-full resize-none bg-transparent outline-none text-[16px] leading-[1.6] pb-2.5 max-h-[200px]"
         />
         <div className="flex justify-end gap-2 mt-1">
-          <button type="button" onClick={onCancel} className="text-[13.5px] text-[#5c6156] border border-[#dcd8c9] rounded-lg px-3.5 py-1.5 hover:bg-[#eeece3] transition">Cancel</button>
-          <button type="submit" className="text-[13.5px] text-white bg-[#2f5d50] rounded-lg px-3.5 py-1.5 hover:bg-[#234840] transition">Send</button>
+          <button type="button" onClick={onCancel} className="text-[13.5px] text-muted border border-line rounded-lg px-3.5 py-1.5 hover:bg-panel transition">Cancel</button>
+          <button type="submit" className="text-[13.5px] text-white bg-accent rounded-lg px-3.5 py-1.5 hover:bg-accent-dark transition">Send</button>
         </div>
       </form>
     </div>
@@ -106,28 +108,28 @@ function SearchTrace({ turn }: { turn: Turn }) {
 
   return (
     <div className="flex gap-2.5 py-1.5">
-      <span className="w-4 text-center text-[#8b8f81] flex-none">⊕</span>
+      <span className="w-4 text-center text-muted flex-none"><Icon name="Search" size={16} /></span>
       <div className="flex-1 min-w-0">
         <div className="flex flex-wrap gap-1.5 items-baseline text-[14px]">
-          <span className="font-semibold text-[#5c6156]">Tool</span><span className="text-[#8b8f81]">·</span>
-          <span className="text-[#8b8f81]">Retrieve relevant passages</span>
+          <span className="font-semibold text-muted">Tool</span><span className="text-muted">·</span>
+          <span className="text-muted">Retrieve relevant passages</span>
         </div>
-        <div className="ml-0.5 mt-1.5 border-l-[1.5px] border-[#e3e2d8] pl-3.5">
-          <button type="button" onClick={() => setOpen((value) => !value)} className="w-full text-left flex items-center gap-1.5 py-0.5 text-[13px] text-[#5c6156] font-mono-ui">
-            <svg className={`w-2.5 h-2.5 text-[#8b8f81] transition-transform ${open ? "rotate-90" : ""}`} viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
-            <span><b className="text-[#20241f] font-semibold">Search</b> · &quot;{turn.query}&quot;</span>
+        <div className="ml-0.5 mt-1.5 border-l-[1.5px] border-line pl-3.5">
+          <button type="button" onClick={() => setOpen((value) => !value)} className="w-full text-left flex items-center gap-1.5 py-0.5 text-[13px] text-muted font-mono">
+            <svg className={`w-2.5 h-2.5 text-muted transition-transform ${open ? "rotate-90" : ""}`} viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            <span><b className="text-ink font-semibold">Search</b> · &quot;{turn.query}&quot;</span>
           </button>
           {open && (
             <div className="pt-2">
               {turn.results.length ? (
-                <div className="bg-[#eeece3] border border-[#e3e2d8] rounded-[7px] py-2">
+                <div className="bg-panel border border-line rounded-[7px] py-2">
                   {turn.results.map((result, index) => <SearchResult key={`${result.file_path}-${result.line_start}-${index}`} result={result} rank={result.retrieval_rank ?? index + 1} />)}
                 </div>
               ) : (
-                <p className="text-[13px] text-[#8b8f81]">No matching chunks.</p>
+                <p className="text-[13px] text-muted">No matching chunks.</p>
               )}
-              <button type="button" onClick={() => setRaw((value) => !value)} className="mt-2 font-mono-ui text-[12px] text-[#8b8f81] border border-[#e3e2d8] rounded-md px-2.5 py-1 hover:text-[#5c6156] hover:border-[#dcd8c9]">&lt;/&gt; Inspect</button>
-              {raw && <pre className="mt-2 font-mono-ui text-[12.5px] leading-relaxed text-[#5c6156] bg-[#eeece3] border border-[#e3e2d8] rounded-[7px] px-3 py-2 overflow-x-auto">{rawSearch}{`\n→ ${turn.count} chunks · ${turn.elapsed_ms}ms${turn.from_cache ? " · cached" : ""}`}</pre>}
+              <button type="button" onClick={() => setRaw((value) => !value)} className="mt-2 font-mono text-[12px] text-muted border border-line rounded-md px-2.5 py-1 hover:text-accent hover:border-accent">&lt;/&gt; Inspect</button>
+              {raw && <pre className="mt-2 font-mono text-[12.5px] leading-relaxed text-muted bg-panel border border-line rounded-[7px] px-3 py-2 overflow-x-auto">{rawSearch}{`\n→ ${turn.count} chunks · ${turn.elapsed_ms}ms${turn.from_cache ? " · cached" : ""}`}</pre>}
             </div>
           )}
         </div>
@@ -138,10 +140,10 @@ function SearchTrace({ turn }: { turn: Turn }) {
 
 function SearchResult({ result, rank }: { result: Result; rank: number }) {
   return (
-    <div className="grid grid-cols-[24px_1fr_auto] gap-2.5 items-baseline px-3 py-[3px] font-mono-ui text-[12.5px]">
-      <span className="text-[#8b8f81]" aria-label={`Retrieval rank ${rank}`}>#{rank}</span>
-      <span className="text-[#5c6156] truncate"><b className="text-[#20241f] font-medium">{result.file_path}</b>{result.header ? ` · ${result.header}` : ""} · L{result.line_start}<span className="sr-only">{result.text}</span></span>
-      <span className="text-[#8b8f81]">{scoreText(result.score)}</span>
+    <div className="grid grid-cols-[24px_1fr_auto] gap-2.5 items-baseline px-3 py-[3px] font-mono text-[12.5px]">
+      <span className="text-muted" aria-label={`Retrieval rank ${rank}`}>#{rank}</span>
+      <span className="text-muted truncate"><b className="text-ink font-medium">{result.file_path}</b>{result.header ? ` · ${result.header}` : ""} · L{result.line_start}<span className="sr-only">{result.text}</span></span>
+      <span className="text-muted">{scoreText(result.score)}</span>
     </div>
   );
 }
@@ -150,17 +152,17 @@ function ThinkTrace({ turn }: { turn: Turn }) {
   const [contextOpen, setContextOpen] = useState(false);
   return (
     <div className="flex gap-2.5 py-1.5">
-      <span className="w-4 text-center text-[#8b8f81] flex-none">⊗</span>
+      <span className="w-4 text-center text-muted flex-none"><Icon name="Brain" size={16} /></span>
       <div className="flex-1 min-w-0">
         <div className="text-[14px]">
-          <span className="font-semibold text-[#5c6156]">Think</span><span className="text-[#8b8f81]"> · </span>
-          <span className="text-[#8b8f81]">Selecting relevant evidence and generating the answer.</span>
+          <span className="font-semibold text-muted">Think</span><span className="text-muted"> · </span>
+          <span className="text-muted">Selecting relevant evidence and generating the answer.</span>
         </div>
-        {turn.generate_error && <div className="ml-0.5 mt-1.5 text-[14px] text-[#b04a3f]">{turn.generate_error}</div>}
+        {turn.generate_error && <div className="ml-0.5 mt-1.5 text-[14px] text-danger">{turn.generate_error}</div>}
         {turn.prompt && (
-          <div className="ml-0.5 mt-1.5 border-l-[1.5px] border-[#e3e2d8] pl-3.5">
-            <button type="button" onClick={() => setContextOpen((value) => !value)} className="font-mono-ui text-[12px] text-[#8b8f81] border border-[#e3e2d8] rounded-md px-2.5 py-1 hover:text-[#5c6156] hover:border-[#dcd8c9]">&lt;/&gt; Inspect context sent to the LLM</button>
-            {contextOpen && <pre className="mt-2 font-mono-ui text-[12.5px] leading-relaxed text-[#5c6156] bg-[#eeece3] border border-[#e3e2d8] rounded-[7px] px-3 py-2 overflow-x-auto whitespace-pre-wrap">{turn.prompt}</pre>}
+          <div className="ml-0.5 mt-1.5 border-l-[1.5px] border-line pl-3.5">
+            <button type="button" onClick={() => setContextOpen((value) => !value)} className="font-mono text-[12px] text-muted border border-line rounded-md px-2.5 py-1 hover:text-accent hover:border-accent">&lt;/&gt; Inspect context sent to the LLM</button>
+            {contextOpen && <pre className="mt-2 font-mono text-[12.5px] leading-relaxed text-muted bg-panel border border-line rounded-[7px] px-3 py-2 overflow-x-auto whitespace-pre-wrap">{turn.prompt}</pre>}
           </div>
         )}
       </div>
@@ -171,10 +173,10 @@ function ThinkTrace({ turn }: { turn: Turn }) {
 function PendingTrace() {
   return (
     <div className="flex gap-2.5 py-1.5">
-      <span className="w-4 text-center text-[#8b8f81] flex-none animate-pulse">⊕</span>
+      <span className="w-4 text-center text-muted flex-none animate-pulse"><Icon name="Search" size={16} /></span>
       <div className="flex-1 min-w-0 text-[14px]">
-        <span className="font-semibold text-[#5c6156]">Tool</span><span className="text-[#8b8f81]"> · </span>
-        <span className="text-[#8b8f81] animate-pulse">Retrieving relevant passages…</span>
+        <span className="font-semibold text-muted">Tool</span><span className="text-muted"> · </span>
+        <span className="text-muted animate-pulse">Retrieving relevant passages…</span>
       </div>
     </div>
   );
@@ -190,7 +192,7 @@ function AnswerText({ text, citations, sourcePrefix, onCitation }: { text: strin
         href={`#${sourcePrefix}-${citation.number}`}
         onClick={() => onCitation(citation.number)}
         aria-label={`Source ${citation.number}: ${citation.file_path}${citation.line_start > 0 ? `, line ${citation.line_start}` : ""}`}
-        className="text-[#2f5d50] underline decoration-[#2f5d5066] underline-offset-2 hover:decoration-[#2f5d50]"
+        className="text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent"
       >{label}</a>
     ) : label;
   };
@@ -205,24 +207,24 @@ function AnswerText({ text, citations, sourcePrefix, onCitation }: { text: strin
 function EvidenceSources({ citations, sourcePrefix, selected, onSelect }: { citations: Citation[]; sourcePrefix: string; selected: number | null; onSelect: (number: number | null) => void }) {
   if (!citations.length) return null;
   return (
-    <section aria-label="Answer sources" className="mt-3 border-t border-[#e3e2d8] pt-2">
-      <h3 className="text-[13px] font-semibold text-[#5c6156]">Sources</h3>
+    <section aria-label="Answer sources" className="mt-3 border-t border-line pt-2">
+      <h3 className="text-[13px] font-semibold text-muted">Sources</h3>
       <ol className="mt-1 space-y-1">
         {citations.map((citation) => (
-          <li key={citation.number} id={`${sourcePrefix}-${citation.number}`} className="scroll-mt-5 rounded-md target:bg-[#eeece3]">
+          <li key={citation.number} id={`${sourcePrefix}-${citation.number}`} className="scroll-mt-5 rounded-md target:bg-panel">
             <button
               type="button"
               aria-expanded={selected === citation.number}
               aria-controls={`${sourcePrefix}-${citation.number}-text`}
               onClick={() => onSelect(selected === citation.number ? null : citation.number)}
-              className="w-full text-left text-[12.5px] text-[#5c6156] px-2 py-1 hover:bg-[#eeece3] rounded-md"
+              className="w-full text-left text-[12.5px] text-muted px-2 py-1 hover:bg-panel rounded-md"
             >
-              <span className="font-semibold text-[#2f5d50]">[{citation.number}]</span>{" "}
+              <span className="font-semibold text-accent">[{citation.number}]</span>{" "}
               {citation.file_path}{citation.header ? ` · ${citation.header}` : ""}{citation.line_start > 0 ? ` · L${citation.line_start}` : ""}
             </button>
             <div id={`${sourcePrefix}-${citation.number}-text`} hidden={selected !== citation.number} className="px-2 pb-2">
-              <p className="text-[11.5px] text-[#8b8f81]">Retrieved #{citation.retrieval_rank}{citation.truncated ? " · Excerpt shortened" : ""}</p>
-              <pre className="mt-1 whitespace-pre-wrap text-[12.5px] leading-relaxed text-[#5c6156]">{citation.text}</pre>
+              <p className="text-[11.5px] text-muted">Retrieved #{citation.retrieval_rank}{citation.truncated ? " · Excerpt shortened" : ""}</p>
+              <pre className="mt-1 whitespace-pre-wrap text-[12.5px] leading-relaxed text-muted">{citation.text}</pre>
             </div>
           </li>
         ))}
@@ -235,10 +237,10 @@ function LegacySources({ turn }: { turn: Turn }) {
   const [open, setOpen] = useState(false);
   if (!turn.results.length || turn.citations?.length) return null;
   return (
-    <details onToggle={(event) => setOpen(event.currentTarget.open)} className="mt-3 text-[12.5px] text-[#5c6156]">
+    <details onToggle={(event) => setOpen(event.currentTarget.open)} className="mt-3 text-[12.5px] text-muted">
       <summary className="cursor-pointer">Retrieved passages</summary>
       {open && <>
-      <p className="mt-1 text-[#8b8f81]">This saved answer has no citation mapping.</p>
+      <p className="mt-1 text-muted">This saved answer has no citation mapping.</p>
       <ul className="mt-2 space-y-2">
         {turn.results.map((result, index) => (
           <li key={`${result.file_path}-${result.line_start}-${index}`}>
@@ -260,8 +262,8 @@ export default function TurnCard({ turn, sequence = turn.sequence ?? 0, editing 
     return (
       <div className="mb-8" data-pending-turn>
         <AttachmentCards files={turn.attached_files ?? []} />
-        <div className="flex flex-col items-end mb-3.5">
-          <div data-copy-text className="text-[16px] leading-[1.5] bg-[#2f5d5017] border border-[#2f5d5017] rounded-tl-[14px] rounded-tr-[14px] rounded-bl-[14px] rounded-br-[3px] px-[15px] py-[10px] max-w-[82%] whitespace-pre-wrap">{turn.query}</div>
+        <div className="flex flex-col items-start mb-3.5">
+          <div data-copy-text className="question">{turn.query}</div>
         </div>
         <PendingTrace />
       </div>
@@ -271,6 +273,12 @@ export default function TurnCard({ turn, sequence = turn.sequence ?? 0, editing 
   const hasAnswer = Boolean(turn.has_answer || turn.answer);
   const hasTrace = !turn.error && (hasAnswer || turn.stream_url || turn.generate_error);
   const showThinkTrace = hasTrace && (!turn.streaming || !hasAnswer || Boolean(turn.generate_error));
+  const trace = (
+    <div className="flex flex-col gap-0.5 mb-3.5">
+      <SearchTrace turn={turn} />
+      {showThinkTrace && <ThinkTrace turn={turn} />}
+    </div>
+  );
 
   return (
     <div className="mb-8" data-turn-sequence={sequence}>
@@ -279,9 +287,9 @@ export default function TurnCard({ turn, sequence = turn.sequence ?? 0, editing 
         {turn.results.map((result, index) => <span key={`${result.file_path}-${result.line_start}-text-${index}`}>{result.text}</span>)}
       </div>
 
-      <div className="nadir-turn-q flex flex-col items-end">
+      <div className="nadir-turn-q flex flex-col items-start">
         {!editing ? (
-          <div data-copy-text className="text-[16px] leading-[1.5] bg-[#2f5d5017] border border-[#2f5d5017] rounded-tl-[14px] rounded-tr-[14px] rounded-bl-[14px] rounded-br-[3px] px-[15px] py-[10px] max-w-[82%] whitespace-pre-wrap">{turn.query}</div>
+          <div data-copy-text className="question">{turn.query}</div>
         ) : (
           <EditForm
             editQuery={editQuery}
@@ -294,30 +302,38 @@ export default function TurnCard({ turn, sequence = turn.sequence ?? 0, editing 
         {!editing && (
           <div className="nadir-msg-actions flex items-center gap-0.5 mt-1.5 mb-3.5">
             <CopyButton text={turn.query} label="Copy question" />
-            <button type="button" onClick={onEdit} aria-label="Edit question" title="Edit" className="p-1.5 text-[#8b8f81] hover:text-[#20241f] rounded-md transition"><EditIcon /></button>
+            <button type="button" onClick={onEdit} aria-label="Edit question" title="Edit" className="p-1.5 text-muted hover:text-ink rounded-md transition"><EditIcon /></button>
           </div>
         )}
       </div>
 
       {turn.error ? (
-        <p className="text-[14px] text-[#b04a3f]">{turn.error}</p>
+        <p className="text-[14px] text-danger">{turn.error}</p>
       ) : (
         <>
-          <div className="flex flex-col gap-0.5 mb-3.5">
-            <SearchTrace turn={turn} />
-            {showThinkTrace && <ThinkTrace turn={turn} />}
-          </div>
+          {hasAnswer && !turn.generate_error ? (
+            <div className="flex items-center gap-2 text-xs text-accent font-semibold mb-4">
+              <Icon name="Layers" /> Nadir
+              {citations.length > 0 && <span>· {citations.length} {citations.length === 1 ? "source" : "sources"}</span>}
+            </div>
+          ) : trace}
 
           {hasAnswer && (
-            <div className={`nadir-turn-a text-[17px] text-[#20241f] leading-[1.7] ${turn.streaming ? "nadir-streaming" : ""}`}>
+            <div className={`nadir-turn-a text-[17px] text-ink leading-[1.7] ${turn.streaming ? "nadir-streaming" : ""}`}>
               <p className="whitespace-pre-wrap" data-copy-text><AnswerText text={turn.answer ?? ""} citations={citations} sourcePrefix={sourcePrefix} onCitation={setSelectedCitation} /></p>
               <div className="nadir-msg-actions flex items-center gap-0.5 mt-1.5 -ml-1.5"><CopyButton text={turn.answer ?? ""} /></div>
               <EvidenceSources citations={citations} sourcePrefix={sourcePrefix} selected={selectedCitation} onSelect={setSelectedCitation} />
               <LegacySources turn={turn} />
+              {!turn.generate_error && (
+                <details className="mt-3 text-sm text-muted">
+                  <summary className="cursor-pointer hover:text-accent">Retrieval and generation details</summary>
+                  {trace}
+                </details>
+              )}
             </div>
           )}
           {!hasAnswer && turn.streaming && (
-            <div className="nadir-turn-a text-[17px] text-[#20241f] leading-[1.7] nadir-streaming">
+            <div className="nadir-turn-a text-[17px] text-ink leading-[1.7] nadir-streaming">
               <p className="nadir-answer" data-copy-text />
               <div className="nadir-msg-actions flex items-center gap-0.5 mt-1.5 -ml-1.5"><CopyButton text="" /></div>
             </div>

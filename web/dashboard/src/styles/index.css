@@ -1,27 +1,53 @@
-@import url("https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Public+Sans:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600;8..60,700&display=swap");
 @import "tailwindcss";
 
-:root {
-  color: #20241f;
-  background: #f7f7f4;
-  font-family: "Public Sans", ui-sans-serif, system-ui, sans-serif;
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
+@theme {
+  --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+  --color-ink: #182236;
+  --color-muted: #59667e;
+  --color-panel: #f5f7fb;
+  --color-line: #dfe4ed;
+  --color-accent: #3657e7;
+  --color-accent-dark: #2844c2;
+  --color-wash: #e7edff;
+  --color-danger: #b42335;
 }
 
-* { box-sizing: border-box; }
-html, body, #root { min-width: 320px; height: 100%; }
-body { margin: 0; background: #f7f7f4; color: #20241f; overscroll-behavior: none; }
-button { cursor: pointer; }
+@layer base {
+  html, body, #root { min-width: 320px; height: 100%; }
+  body { @apply bg-white text-ink overscroll-none; }
+  button { cursor: pointer; }
+  button:disabled { cursor: default; }
+  svg { flex-shrink: 0; }
+  button:focus-visible, a:focus-visible { @apply outline-2 outline-accent outline-offset-1; }
+  dialog { @apply bg-white text-ink; }
+  dialog::backdrop { @apply bg-ink/35; }
+}
 
-.font-serif-display { font-family: "Source Serif 4", Georgia, serif; }
-.font-mono-ui { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace; }
-.feedback { font-size: 11px; }
-.feedback-ok { color: #234840; }
-.feedback-err { color: #b04a3f; }
+.drawer { margin: 0; height: 100dvh; max-height: none; max-width: 86vw; }
+.sidebar {
+  @apply flex h-full w-[264px] max-w-[86vw] flex-none flex-col gap-1.5 bg-panel px-4 py-5 overflow-y-auto;
+}
+.sidebar.rail { width: 76px; }
+.sidebar-action {
+  @apply flex items-center gap-2.5 rounded-xl min-h-11 min-w-11 px-3 text-muted text-sm transition-colors;
+}
+.sidebar-action:hover { @apply bg-wash text-accent; }
+.sidebar-action.primary { @apply bg-accent text-white font-semibold hover:bg-accent-dark; }
+.rail .sidebar-action { @apply justify-center; }
 
-/* Message actions preserve the old quiet reading-room surface until hovered. */
+.composer-box {
+  @apply rounded-[20px] border border-line bg-white focus-within:border-accent;
+  box-shadow: 0 6px 32px #1727580d, 0 2px 6px #17275808;
+}
+.question {
+  @apply whitespace-pre-wrap text-[clamp(24px,2.6vw,38px)] font-bold leading-tight tracking-tight;
+}
+#reader-inner, .feedback { overflow-wrap: anywhere; }
+.feedback { @apply text-xs text-muted; }
+.feedback-err { @apply text-danger; }
+
 .nadir-msg-actions { opacity: 0; transition: opacity 150ms ease; }
+.nadir-msg-actions:focus-within,
 .nadir-turn-q:hover .nadir-msg-actions,
 .nadir-turn-a:hover .nadir-msg-actions { opacity: 1; }
 @media (hover: none) {
@@ -31,10 +57,10 @@ button { cursor: pointer; }
 .nadir-streaming .nadir-answer::after {
   content: "▍";
   margin-left: 1px;
-  color: #8b8f81;
+  color: var(--color-accent);
   animation: nadir-blink 1s steps(2, start) infinite;
 }
 @keyframes nadir-blink { to { visibility: hidden; } }
-
-::-webkit-scrollbar { width: 9px; height: 9px; }
-::-webkit-scrollbar-thumb { background: #e4e1d5; border-radius: 6px; border: 2px solid #f7f7f4; }
+@media (prefers-reduced-motion: reduce) {
+  .nadir-streaming .nadir-answer::after { animation: none; }
+}
