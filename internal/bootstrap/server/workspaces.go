@@ -8,46 +8,18 @@ import (
 	"log/slog"
 	"net/http"
 	"sync"
-	"time"
 
+	"nadir/internal/bootstrap/budget"
 	config "nadir/internal/bootstrap/configuration"
 	api "nadir/internal/edge/http"
 	"nadir/internal/edge/http/respond"
-
-	"github.com/coreos/go-oidc/v3/oidc"
 )
-
-func accessIdentity(cfg config.AccessConfig) func(context.Context, string) (string, error) {
-	client := &http.Client{Timeout: 5 * time.Second}
-	keys := oidc.NewRemoteKeySet(oidc.ClientContext(context.Background(), client), cfg.Issuer+"/cdn-cgi/access/certs")
-	return accessSubject(oidc.NewVerifier(cfg.Issuer, keys, &oidc.Config{ClientID: cfg.Audience}))
-}
-
-func accessSubject(verifier *oidc.IDTokenVerifier) func(context.Context, string) (string, error) {
-	return func(ctx context.Context, assertion string) (string, error) {
-		token, err := verifier.Verify(ctx, assertion)
-		if err != nil {
-			return "", err
-		}
-		var claims struct {
-			Email string `json:"email"`
-			Type  string `json:"type"`
-		}
-		if err := token.Claims(&claims); err != nil {
-			return "", err
-		}
-		if token.Subject == "" || claims.Email == "" || claims.Type != "app" {
-			return "", errors.New("Cloudflare Access token must identify a signed-in user")
-		}
-		return token.Subject, nil
-	}
-}
 
 func scopeWorkspaceConfig(cfg *config.Config, subject string) config.Config {
 	scoped := *cfg
 	// Namespace collections by verified identity. Collection names contain
 	// neither email addresses nor raw token subjects.
-	sum := sha256.Sum256([]byte(cfg.Access.Issuer + "\x00" + subject))
+	sum := sha256.Sum256([]byte(googleIssuer + "\x00" + subject))
 	suffix := fmt.Sprintf("_user_%x", sum[:16])
 	scoped.Qdrant.Collection += suffix
 	scoped.SemanticCache.Collection += suffix
@@ -69,6 +41,8 @@ type workspaceEntry struct {
 }
 
 type privateWorkspaces struct {
+	issuer   string
+	ledger   *budget.Ledger
 	identity func(context.Context, string) (string, error)
 	probes   http.Handler
 	open     func(context.Context, string) (workspace, error)
@@ -97,17 +71,30 @@ func (p *privateWorkspaces) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.probes.ServeHTTP(w, r)
 		return
 	}
-	assertions := r.Header.Values("Cf-Access-Jwt-Assertion")
-	if len(assertions) != 1 || assertions[0] == "" {
+	cookie, err := r.Cookie(sessionCookie)
+	if err != nil || cookie.Value == "" {
 		respond.JSON(w, http.StatusUnauthorized, map[string]string{"error": "sign-in required"})
 		return
 	}
-	subject, err := p.identity(r.Context(), assertions[0])
+	subject, err := p.identity(r.Context(), cookie.Value)
 	if err != nil || subject == "" {
 		respond.JSON(w, http.StatusUnauthorized, map[string]string{"error": "sign-in required"})
 		return
 	}
-	user, err := p.get(r.Context(), subject)
+	ctx := budget.WithAccount(r.Context(), p.issuer, subject)
+	if r.Method == http.MethodPost && (r.URL.Path == api.RouteDocuments || r.URL.Path == api.RouteTurns) {
+		if err := p.ledger.Check(ctx); err != nil {
+			var status interface{ HTTPStatus() int }
+			if errors.As(err, &status) {
+				respond.JSON(w, status.HTTPStatus(), map[string]string{"error": "daily AI quota exhausted until midnight UTC"})
+			} else {
+				respond.JSON(w, http.StatusServiceUnavailable, map[string]string{"error": "AI budget unavailable"})
+			}
+			return
+		}
+	}
+	r = r.WithContext(ctx)
+	user, err := p.get(ctx, subject)
 	if err != nil {
 		p.log.Warn("private workspace unavailable", slog.Any("error", err))
 		respond.JSON(w, http.StatusServiceUnavailable, map[string]string{"error": "workspace unavailable"})

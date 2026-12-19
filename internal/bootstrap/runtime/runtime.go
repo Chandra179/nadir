@@ -9,6 +9,7 @@ import (
 	"os"
 	"time"
 
+	"nadir/internal/bootstrap/budget"
 	config "nadir/internal/bootstrap/configuration"
 	"nadir/internal/bootstrap/gates"
 	"nadir/internal/core/documents/chunking"
@@ -19,6 +20,7 @@ import (
 	"nadir/internal/core/retrieval/search"
 	"nadir/internal/providers/chatcompletion"
 	"nadir/internal/providers/cloudflare"
+	"nadir/internal/providers/cloudhttp"
 	qdrantcache "nadir/internal/providers/qdrant/cache"
 	qdrantstore "nadir/internal/providers/qdrant/documents"
 	"nadir/internal/providers/qdrant/shared"
@@ -37,15 +39,17 @@ type Workspace struct {
 
 // Runtime shares provider clients and process-wide limits between workspaces.
 type Runtime struct {
-	Clients         qdrantutil.Clients
-	Gates           *gates.Controller
-	Telemetry       *observability.Recorder
-	QdrantHealth    func(context.Context) error
-	EmbeddingProbe  func(context.Context) error
-	RerankerProbe   func(context.Context) error
-	PDFProbe        func(context.Context) error
-	ContextualProbe func(context.Context) error
-	Close           func() error
+	Budget           *budget.Ledger
+	GenerationPolicy cloudhttp.Policy
+	Clients          qdrantutil.Clients
+	Gates            *gates.Controller
+	Telemetry        *observability.Recorder
+	QdrantHealth     func(context.Context) error
+	EmbeddingProbe   func(context.Context) error
+	RerankerProbe    func(context.Context) error
+	PDFProbe         func(context.Context) error
+	ContextualProbe  func(context.Context) error
+	Close            func() error
 
 	embedder  *cloudflare.Embedder
 	reranker  *cloudflare.Reranker
@@ -86,6 +90,20 @@ func NewDependencies(cfg *config.Config, log *slog.Logger) (*Runtime, error) {
 	if cfg == nil {
 		return nil, fmt.Errorf("runtime config is required")
 	}
+	var ledger *budget.Ledger
+	if cfg.Production {
+		if !cfg.Google.Enabled() {
+			return nil, errors.New("production requires Google login")
+		}
+		var err error
+		ledger, err = budget.Open(cfg.Budget)
+		if err != nil {
+			return nil, fmt.Errorf("AI budget: %w", err)
+		}
+	}
+	basePolicy := cloudhttp.Policy{Reserve: ledger.Reserve}
+	generationPolicy := basePolicy
+	generationPolicy.Acquire = gates.NewGate(cfg.Gates.Generation.MaxConcurrent, cfg.Gates.Generation.QueueTimeout).Acquire
 	database, err := qdrantClientConfig(cfg.Qdrant)
 	if err != nil {
 		return nil, err
@@ -108,13 +126,15 @@ func NewDependencies(cfg *config.Config, log *slog.Logger) (*Runtime, error) {
 	})
 	embedding := cfg.Embedder
 	emb := cloudflare.NewEmbedder(cloudflare.New(config.HostedAddress(embedding.Addr),
-		os.Getenv(embedding.APIKeyEnv), embedding.Model, embedding.RequestTimeout), embedding.Dimensions)
+		os.Getenv(embedding.APIKeyEnv), embedding.Model, embedding.RequestTimeout).WithPolicy(basePolicy), embedding.Dimensions)
 	cacheWrites := gates.NewBackgroundRunner(2, 10*time.Second)
 	qdrantHealth := conn.Qdrant()
 	rt := &Runtime{
-		Clients:   qdrantutil.NewClients(conn.Conn()),
-		Gates:     operationGates,
-		Telemetry: telemetry,
+		Budget:           ledger,
+		GenerationPolicy: generationPolicy,
+		Clients:          qdrantutil.NewClients(conn.Conn()),
+		Gates:            operationGates,
+		Telemetry:        telemetry,
 		QdrantHealth: func(ctx context.Context) error {
 			_, err := qdrantHealth.HealthCheck(ctx, &qdrant.HealthCheckRequest{})
 			return err
@@ -132,17 +152,17 @@ func NewDependencies(cfg *config.Config, log *slog.Logger) (*Runtime, error) {
 		ranking := cfg.Reranker
 		gate := gates.NewGate(ranking.MaxConcurrent, ranking.QueueTimeout)
 		rt.reranker = cloudflare.NewReranker(cloudflare.New(config.HostedAddress(ranking.Addr),
-			os.Getenv(ranking.APIKeyEnv), ranking.Model, ranking.RequestTimeout), gate.Acquire)
+			os.Getenv(ranking.APIKeyEnv), ranking.Model, ranking.RequestTimeout).WithPolicy(basePolicy), gate.Acquire)
 		rt.RerankerProbe = rt.reranker.Check
 		log.Info("cloud reranker enabled", slog.String("model", ranking.Model))
 	}
 	if cfg.Enrichment.Contextual.Enabled {
 		contextual := cfg.Enrichment.Contextual
 		client := chatcompletion.New(contextual.Addr, os.Getenv(contextual.APIKeyEnv),
-			contextual.Model, cfg.Enrichment.RequestTimeout, 128)
+			contextual.Model, cfg.Enrichment.RequestTimeout, 128).WithPolicy(generationPolicy)
 		rt.enricher, rt.ContextualProbe = client, client.Check
 	}
-	if converter := documentIntake(cfg.PDF); converter != nil {
+	if converter := documentIntake(cfg.PDF, basePolicy); converter != nil {
 		rt.converter, rt.PDFProbe = converter, converter.Check
 	}
 	return rt, nil

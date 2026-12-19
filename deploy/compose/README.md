@@ -16,8 +16,7 @@ podman compose -f "$PWD/deploy/compose/compose.yaml" up -d --build
 curl -fsS http://127.0.0.1:8100/api/v1/ready
 ```
 
-The host port is published on loopback. For a hosted Go deployment behind
-Cloudflare Access, see [Private workspaces](../../README.md#private-workspaces-for-a-hosted-go-api).
+The host port is published on loopback. For hosted Google sign-in, see [Private workspaces](../../README.md#private-workspaces-for-a-hosted-go-api).
 The source mount overlay applies to single-user operation.
 
 The API checks Qdrant and model catalogs without running inference. Send an
@@ -68,6 +67,27 @@ install -d -m 700 "$HOME/.config/secrets"
 test -e "$HOME/.config/secrets/nadir.env" || install -m 600 .env.example "$HOME/.config/secrets/nadir.env"
 nano "$HOME/.config/secrets/nadir.env"
 ```
+
+Before the first deploy or upgrade, configure [Google sign-in](../../README.md#private-workspaces-for-a-hosted-go-api).
+Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`,
+`SESSION_SECRET`, `AI_DAILY_BUDGET_MICRO_USD` and `AI_MAX_REQUEST_MICRO_USD`.
+Review the [budget calculation](../../README.md#production-ai-budgets).
+After deployment check that a signed-out request to `/api/v1/sessions` returns
+401 and sign in from the public HTTPS dashboard. Readiness alone skips login.
+The production wrapper uses the system Python, PyYAML and python-dotenv
+installed by Debian's podman-compose package. It supplies missing optional
+keys as empty strings so Podman Compose 1.3 applies the expected defaults.
+Run `/usr/bin/python3 deploy/compose/test-production.py` from the repository
+root to verify missing credentials and limits with synthetic settings.
+The overlay always enables production mode. The base Compose file alone is
+for development.
+
+Preserve the named `nadir_usage` volume across updates and restarts. It stores
+the current UTC day, reserved amount and pseudonymous account counters. Removing
+it resets daily limits. Use one API process and one persistent volume. Verify
+after rollout that a signed-in test account can use a private workspace, that
+another cannot see its data and that usage survives an API restart. Local
+health checks deliberately skip identity verification.
 
 Build the two images sequentially to limit peak memory, then register
 the user service. Use the same account for builds and systemd.

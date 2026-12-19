@@ -19,7 +19,7 @@ function messageFrom(cause: unknown, fallback: string): string {
   return cause instanceof Error ? cause.message : fallback;
 }
 
-export default function WorkspacePage() {
+export default function WorkspacePage({ google = false }: { google?: boolean }) {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [activeSessionID, setActiveSessionID] = useState<string | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -360,6 +360,7 @@ export default function WorkspacePage() {
 
       {(settingsOpen || deleteAllOpen) && (
         <AdministrationPanel
+          google={google}
           deleteAllOpen={deleteAllOpen}
           deleteAllBusy={deleteAllBusy}
           deleteAllError={deleteAllError}

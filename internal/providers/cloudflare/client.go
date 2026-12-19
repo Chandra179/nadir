@@ -21,6 +21,12 @@ func New(addr, key, model string, timeout time.Duration) *Client {
 	return &Client{cloudhttp.New(addr, key, timeout), model}
 }
 
+// WithPolicy configures dispatch limits before this client is shared.
+func (c *Client) WithPolicy(policy cloudhttp.Policy) *Client {
+	c.http.Policy = policy
+	return c
+}
+
 // run accepts both the Workers AI REST envelope and the model-native result.
 func (c *Client) run(ctx context.Context, payload, result any) error {
 	resp, err := c.http.Post(ctx, "/run/"+c.model, payload)

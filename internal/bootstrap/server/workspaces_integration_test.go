@@ -28,15 +28,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Uses real providers and uniquely named collections. Access signature
-// verification is covered separately by TestPrivateWorkspaceRequiresValidAccessIdentity.
+// Uses real providers and uniquely named collections. Google signature
+// verification is covered separately by TestPrivateWorkspaceRequiresValidGoogleIdentity.
 func TestHostedPrivateWorkspaceIsolation(t *testing.T) {
 	if os.Getenv("NADIR_PRIVATE_LIVE") != "1" {
 		t.Skip("set NADIR_PRIVATE_LIVE=1 and load hosted provider credentials")
 	}
 	cfg, err := config.Load("../configuration/config.yaml")
 	require.NoError(t, err)
-	cfg.Access = config.AccessConfig{Issuer: "https://isolation-test.cloudflareaccess.com", Audience: "test"}
 	prefix := "nadir_private_" + strings.ReplaceAll(uuid.NewString(), "-", "") + "_"
 	cfg.Qdrant.Collection = prefix + "docs"
 	cfg.SemanticCache.Collection = prefix + "cache"
@@ -79,7 +78,7 @@ func TestHostedPrivateWorkspaceIsolation(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 70*time.Second)
 		defer cancel()
 		req := httptest.NewRequestWithContext(ctx, method, path, body)
-		req.Header.Set("Cf-Access-Jwt-Assertion", user)
+		req.AddCookie(&http.Cookie{Name: sessionCookie, Value: user})
 		req.Header.Set("Content-Type", contentType)
 		resp := httptest.NewRecorder()
 		router.ServeHTTP(resp, req)

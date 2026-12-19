@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"nadir/internal/bootstrap/budget"
 	config "nadir/internal/bootstrap/configuration"
 	api "nadir/internal/edge/http"
 
@@ -21,8 +22,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestPrivateWorkspaceRequiresValidAccessIdentity(t *testing.T) {
-	const issuer = "https://nadir-test.cloudflareaccess.com"
+func TestPrivateWorkspaceRequiresValidGoogleIdentity(t *testing.T) {
+	const issuer = googleIssuer
 	const audience = "nadir-audience"
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
@@ -32,7 +33,9 @@ func TestPrivateWorkspaceRequiresValidAccessIdentity(t *testing.T) {
 		PublicKeys: []crypto.PublicKey{&key.PublicKey},
 	}, &oidc.Config{ClientID: audience})
 	opened := []string{}
-	router := newPrivateWorkspaces(accessSubject(verifier),
+	router := newPrivateWorkspaces(func(ctx context.Context, raw string) (string, error) {
+		return (&googleLogin{verifier: verifier}).googleSubject(ctx, raw, "test-nonce")
+	},
 		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }),
 		func(_ context.Context, subject string) (workspace, error) {
 			opened = append(opened, subject)
@@ -42,7 +45,7 @@ func TestPrivateWorkspaceRequiresValidAccessIdentity(t *testing.T) {
 		}, slog.Default())
 	handler := http.NewCrossOriginProtection().Handler(router)
 
-	valid := testAccessClaims(issuer, audience)
+	valid := testGoogleClaims(issuer, audience)
 	for _, tc := range []struct {
 		name, path string
 		assertion  string
@@ -52,17 +55,17 @@ func TestPrivateWorkspaceRequiresValidAccessIdentity(t *testing.T) {
 		{"liveness", api.RouteHealth, "", "", http.StatusNoContent},
 		{"unauthenticated", api.RouteSessions, "", "", http.StatusUnauthorized},
 		{"malformed token", api.RouteSessions, "bad-token", "", http.StatusUnauthorized},
-		{"forged signature", api.RouteSessions, signAccessClaims(t, otherKey, valid), "", http.StatusUnauthorized},
-		{"wrong audience", api.RouteSessions, signAccessClaims(t, key, testAccessClaims(issuer, "other")), "", http.StatusUnauthorized},
-		{"wrong issuer", api.RouteSessions, signAccessClaims(t, key, testAccessClaims("https://other.example", audience)), "", http.StatusUnauthorized},
-		{"expired", api.RouteSessions, signAccessClaims(t, key, withTestClaim(valid, "exp", time.Now().Add(-time.Hour).Unix())), "", http.StatusUnauthorized},
-		{"missing subject", api.RouteSessions, signAccessClaims(t, key, withTestClaim(valid, "sub", "")), "", http.StatusUnauthorized},
-		{"global session token", api.RouteSessions, signAccessClaims(t, key, withTestClaim(valid, "type", "org")), "", http.StatusUnauthorized},
-		{"service token", api.RouteSessions, signAccessClaims(t, key, withTestClaim(valid, "email", "")), "", http.StatusUnauthorized},
-		{"cross-site reset", api.RouteDocumentsReset, signAccessClaims(t, key, valid), "cross-site", http.StatusForbidden},
-		{"valid", api.RouteSessions, signAccessClaims(t, key, valid), "", http.StatusOK},
-		{"same user", api.RouteSessions, signAccessClaims(t, key, withTestClaim(valid, "email", "updated@example.com")), "", http.StatusOK},
-		{"second user", api.RouteSessions, signAccessClaims(t, key, withTestClaim(valid, "sub", "bob")), "", http.StatusOK},
+		{"forged signature", api.RouteSessions, signGoogleClaims(t, otherKey, valid), "", http.StatusUnauthorized},
+		{"wrong audience", api.RouteSessions, signGoogleClaims(t, key, testGoogleClaims(issuer, "other")), "", http.StatusUnauthorized},
+		{"wrong issuer", api.RouteSessions, signGoogleClaims(t, key, testGoogleClaims("https://other.example", audience)), "", http.StatusUnauthorized},
+		{"expired", api.RouteSessions, signGoogleClaims(t, key, withTestClaim(valid, "exp", time.Now().Add(-time.Hour).Unix())), "", http.StatusUnauthorized},
+		{"missing subject", api.RouteSessions, signGoogleClaims(t, key, withTestClaim(valid, "sub", "")), "", http.StatusUnauthorized},
+		{"wrong nonce", api.RouteSessions, signGoogleClaims(t, key, withTestClaim(valid, "nonce", "other")), "", http.StatusUnauthorized},
+		{"missing email", api.RouteSessions, signGoogleClaims(t, key, withTestClaim(valid, "email", "")), "", http.StatusUnauthorized},
+		{"cross-site reset", api.RouteDocumentsReset, signGoogleClaims(t, key, valid), "cross-site", http.StatusForbidden},
+		{"valid", api.RouteSessions, signGoogleClaims(t, key, valid), "", http.StatusOK},
+		{"same user", api.RouteSessions, signGoogleClaims(t, key, withTestClaim(valid, "email", "updated@example.com")), "", http.StatusOK},
+		{"second user", api.RouteSessions, signGoogleClaims(t, key, withTestClaim(valid, "sub", "bob")), "", http.StatusOK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			method := http.MethodGet
@@ -71,7 +74,7 @@ func TestPrivateWorkspaceRequiresValidAccessIdentity(t *testing.T) {
 			}
 			req := httptest.NewRequest(method, tc.path, nil)
 			if tc.assertion != "" {
-				req.Header.Set("Cf-Access-Jwt-Assertion", tc.assertion)
+				req.AddCookie(&http.Cookie{Name: sessionCookie, Value: tc.assertion})
 			}
 			req.Header.Set("Sec-Fetch-Site", tc.fetchSite)
 			response := httptest.NewRecorder()
@@ -85,10 +88,10 @@ func TestPrivateWorkspaceRequiresValidAccessIdentity(t *testing.T) {
 	require.Equal(t, []string{"alice", "bob"}, opened)
 }
 
-func testAccessClaims(issuer, audience string) map[string]any {
+func testGoogleClaims(issuer, audience string) map[string]any {
 	return map[string]any{
 		"iss": issuer, "aud": []string{audience}, "exp": time.Now().Add(time.Hour).Unix(),
-		"sub": "alice", "type": "app", "email": "alice@example.com",
+		"sub": "alice", "nonce": "test-nonce", "email_verified": true, "email": "alice@example.com",
 	}
 }
 
@@ -101,7 +104,7 @@ func withTestClaim(claims map[string]any, key string, value any) map[string]any 
 	return copy
 }
 
-func signAccessClaims(t *testing.T, key *rsa.PrivateKey, claims map[string]any) string {
+func signGoogleClaims(t *testing.T, key *rsa.PrivateKey, claims map[string]any) string {
 	t.Helper()
 	body, err := json.Marshal(claims)
 	require.NoError(t, err)
@@ -115,7 +118,6 @@ func signAccessClaims(t *testing.T, key *rsa.PrivateKey, claims map[string]any) 
 
 func TestPrivateWorkspaceCollectionScope(t *testing.T) {
 	cfg := &config.Config{
-		Access:        config.AccessConfig{Issuer: "https://team.cloudflareaccess.com"},
 		Qdrant:        config.QdrantConfig{Collection: "documents"},
 		SemanticCache: config.SemanticCacheConfig{Collection: "cache"},
 		History:       config.HistoryConfig{Collection: "history"},
@@ -131,4 +133,39 @@ func TestPrivateWorkspaceCollectionScope(t *testing.T) {
 	require.Equal(t, []string{"/shared"}, cfg.Documents.Paths)
 	require.Empty(t, alice.Documents.Paths)
 	require.Equal(t, config.DocumentsModeUploadOnly, alice.Documents.Mode)
+}
+
+func TestVerifiedAccountBudgetAllowsReadsAfterExhaustion(t *testing.T) {
+	ledger, err := budget.Open(config.BudgetConfig{Directory: t.TempDir(), DailyCallsPerUser: 1, DailyMicroUSD: 10, MaxRequestMicroUSD: 1})
+	require.NoError(t, err)
+	private := newPrivateWorkspaces(func(_ context.Context, assertion string) (string, error) {
+		if assertion == "new-alice-token" {
+			return "alice", nil
+		}
+		return assertion, nil
+	}, http.NotFoundHandler(), func(context.Context, string) (workspace, error) {
+		return workspace{handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost {
+				require.NoError(t, ledger.Reserve(context.WithoutCancel(r.Context())))
+			}
+			w.WriteHeader(http.StatusOK)
+		})}, nil
+	}, slog.Default())
+	private.ledger = ledger
+	private.issuer = googleIssuer
+	for _, tc := range []struct {
+		token, method, path string
+		status              int
+	}{
+		{"alice", "POST", api.RouteDocuments, 200},
+		{"new-alice-token", "POST", api.RouteTurns, 429},
+		{"alice", "GET", api.RouteDocuments, 200},
+		{"bob", "POST", api.RouteTurns, 200},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		req.AddCookie(&http.Cookie{Name: sessionCookie, Value: tc.token})
+		resp := httptest.NewRecorder()
+		private.ServeHTTP(resp, req)
+		require.Equal(t, tc.status, resp.Code)
+	}
 }

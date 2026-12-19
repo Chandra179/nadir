@@ -9,6 +9,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     },
   });
   if (!response.ok) {
+    if (response.status === 401) window.dispatchEvent(new Event("nadir:signed-out"));
     let message = `Request failed (${response.status})`;
     try {
       const body = (await response.json()) as { error?: string };

@@ -8,6 +8,7 @@ import (
 
 	config "nadir/internal/bootstrap/configuration"
 	"nadir/internal/core/documents/indexing"
+	"nadir/internal/providers/cloudhttp"
 )
 
 type intakeStore struct{}
@@ -23,7 +24,7 @@ func (intakeStore) DeleteDocument(context.Context, string) error {
 }
 
 func TestDisabledPDFIntakeSurvivesPDFImportAtRuntimeCompositionSeam(t *testing.T) {
-	converter := documentIntake(config.PDFConfig{Enabled: false})
+	converter := documentIntake(config.PDFConfig{Enabled: false}, cloudhttp.Policy{})
 	if converter != nil {
 		t.Fatal("disabled PDF intake became a non-nil interface; a PDF upload would panic in its worker")
 	}

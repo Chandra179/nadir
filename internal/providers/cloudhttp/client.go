@@ -12,10 +12,28 @@ import (
 	"time"
 )
 
+// Policy gates provider POSTs at dispatch, including retries and background work.
+// GETs only check metadata or poll existing jobs.
+type Policy struct {
+	Reserve func(context.Context) error
+	Acquire func(context.Context) (func(), error)
+}
+
+type leasedBody struct {
+	io.ReadCloser
+	release func()
+}
+
+func (b leasedBody) Close() error {
+	defer b.release()
+	return b.ReadCloser.Close()
+}
+
 type Client struct {
-	addr string
-	key  string
-	http *http.Client
+	Policy Policy
+	addr   string
+	key    string
+	http   *http.Client
 }
 
 func New(addr, key string, timeout time.Duration) *Client {
@@ -56,7 +74,31 @@ func (c *Client) Do(ctx context.Context, method, path, contentType string, body 
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
+	var release func()
+	if method == http.MethodPost {
+		if c.Policy.Acquire != nil {
+			release, err = c.Policy.Acquire(ctx)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if c.Policy.Reserve != nil {
+			if err = c.Policy.Reserve(ctx); err != nil {
+				if release != nil {
+					release()
+				}
+				return nil, err
+			}
+		}
+	}
 	resp, err := c.http.Do(req)
+	if release != nil {
+		if err != nil {
+			release()
+		} else {
+			resp.Body = leasedBody{resp.Body, release}
+		}
+	}
 	if err != nil {
 		return nil, fmt.Errorf("send provider request: %w", err)
 	}

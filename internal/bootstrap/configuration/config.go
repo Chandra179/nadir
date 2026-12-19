@@ -17,8 +17,10 @@ import (
 // Config is the complete application configuration loaded from YAML and
 // environment overrides.
 type Config struct {
+	Production    bool                `yaml:"production"`
+	Budget        BudgetConfig        `yaml:"budget"`
 	HTTP          HTTPConfig          `yaml:"http"`
-	Access        AccessConfig        `yaml:"access"`
+	Google        GoogleConfig        `yaml:"-"`
 	Profiling     ProfilingConfig     `yaml:"profiling"`
 	Middleware    MiddlewareConfig    `yaml:"middleware"`
 	Documents     DocumentsConfig     `yaml:"documents"`
@@ -36,6 +38,14 @@ type Config struct {
 	History       HistoryConfig       `yaml:"history"`
 	Enrichment    EnrichmentConfig    `yaml:"enrichment"`
 	PDF           PDFConfig           `yaml:"pdf"`
+}
+
+// BudgetConfig reserves an operator-supplied worst-case price per provider POST.
+type BudgetConfig struct {
+	DailyCallsPerUser  int    `yaml:"daily_calls_per_user"`
+	DailyMicroUSD      int    `yaml:"daily_micro_usd"`
+	MaxRequestMicroUSD int    `yaml:"max_request_micro_usd"`
+	Directory          string `yaml:"directory"`
 }
 
 // ChatConfig tunes the chat use-case (ADR 0006): prompt assembly and the
@@ -60,13 +70,15 @@ type HTTPConfig struct {
 	ReadinessTimeout time.Duration `yaml:"readiness_timeout"`
 }
 
-// AccessConfig identifies the Cloudflare Access application that authenticates the API.
-type AccessConfig struct {
-	Issuer   string `yaml:"issuer"`
-	Audience string `yaml:"audience"`
+const GoogleCallback = "/api/v1/auth/google/callback"
+
+type GoogleConfig struct {
+	ClientID, ClientSecret, RedirectURI, SessionSecret string
 }
 
-func (c AccessConfig) Enabled() bool { return c.Issuer != "" && c.Audience != "" }
+func (c GoogleConfig) Enabled() bool {
+	return c.ClientID != "" && c.ClientSecret != "" && c.RedirectURI != "" && len(c.SessionSecret) >= 32
+}
 
 // ProfilingConfig controls the optional local pprof listener. Profiling is
 // disabled by default and, when enabled, must bind to loopback so diagnostic
@@ -208,9 +220,9 @@ type RerankerConfig struct {
 	AdaptiveMarginThreshold float32       `yaml:"adaptive_margin_threshold"` // relative fused top-result margin below which reranking is required
 }
 
-// GatesConfig defines process-wide backpressure budgets for single-writer
-// indexing and destructive mutations.
+// GatesConfig bounds generation, single-writer indexing and destructive mutations.
 type GatesConfig struct {
+	Generation  GateOperationConfig `yaml:"generation"`
 	Indexing    GateOperationConfig `yaml:"indexing"`
 	Destructive GateOperationConfig `yaml:"destructive"`
 }
@@ -325,9 +337,15 @@ func (c *Config) applyEnv() error {
 		}
 	}
 
+	if err := c.envBool(&c.Production, "NADIR_PRODUCTION"); err != nil {
+		return err
+	}
+	c.envStr(&c.Budget.Directory, "AI_USAGE_DIR")
 	c.envStr(&c.HTTP.Addr, "HTTP_ADDR")
-	c.envStr(&c.Access.Issuer, "CLOUDFLARE_ACCESS_ISSUER")
-	c.envStr(&c.Access.Audience, "CLOUDFLARE_ACCESS_AUDIENCE")
+	c.envStr(&c.Google.ClientID, "GOOGLE_CLIENT_ID")
+	c.envStr(&c.Google.ClientSecret, "GOOGLE_CLIENT_SECRET")
+	c.envStr(&c.Google.RedirectURI, "GOOGLE_REDIRECT_URI")
+	c.envStr(&c.Google.SessionSecret, "SESSION_SECRET")
 	c.envStr(&c.Qdrant.URL, "QDRANT_URL")
 	if err := c.envBool(&c.Profiling.Enabled, "PROFILING_ENABLED"); err != nil {
 		return err
@@ -341,6 +359,9 @@ func (c *Config) applyEnv() error {
 		{&c.Qdrant.HnswM, "QDRANT_HNSW_M"},
 		{&c.Qdrant.HnswEfConstruct, "QDRANT_HNSW_EF_CONSTRUCT"},
 		{&c.Qdrant.HnswFullScanThreshold, "QDRANT_HNSW_FULL_SCAN_THRESHOLD"},
+		{&c.Budget.DailyCallsPerUser, "AI_DAILY_CALLS_PER_USER"},
+		{&c.Budget.DailyMicroUSD, "AI_DAILY_BUDGET_MICRO_USD"},
+		{&c.Budget.MaxRequestMicroUSD, "AI_MAX_REQUEST_MICRO_USD"},
 		{&c.Qdrant.IndexingThreshold, "QDRANT_INDEXING_THRESHOLD"},
 		{&c.Qdrant.HnswEf, "QDRANT_HNSW_EF"},
 	} {
@@ -485,6 +506,7 @@ func (c *Config) applyGatesEnv() error {
 		maxEnv  string
 		timeEnv string
 	}{
+		{&c.Gates.Generation, "GATES_GENERATION_MAX_CONCURRENT", "GATES_GENERATION_QUEUE_TIMEOUT"},
 		{&c.Gates.Indexing, "GATES_INDEXING_MAX_CONCURRENT", "GATES_INDEXING_QUEUE_TIMEOUT"},
 		{&c.Gates.Destructive, "GATES_DESTRUCTIVE_MAX_CONCURRENT", "GATES_DESTRUCTIVE_QUEUE_TIMEOUT"},
 	} {
@@ -657,6 +679,12 @@ func (c *Config) applyDefaults() {
 		c.Reranker.QueueTimeout = 30 * time.Second
 	}
 
+	if c.Gates.Generation.MaxConcurrent == 0 {
+		c.Gates.Generation.MaxConcurrent = 2
+	}
+	if c.Gates.Generation.QueueTimeout == 0 {
+		c.Gates.Generation.QueueTimeout = 5 * time.Second
+	}
 	if c.Gates.Indexing.MaxConcurrent == 0 {
 		c.Gates.Indexing.MaxConcurrent = 1
 	}
@@ -724,14 +752,20 @@ func (c *Config) Validate() error {
 	if c.Profiling.Enabled && !isLoopbackAddr(c.Profiling.Addr) {
 		return fmt.Errorf("config: profiling.addr must bind to loopback when profiling.enabled is true")
 	}
-	c.Access.Issuer = strings.TrimRight(strings.TrimSpace(c.Access.Issuer), "/")
-	c.Access.Audience = strings.TrimSpace(c.Access.Audience)
-	if c.Access.Issuer != "" || c.Access.Audience != "" {
-		issuer, err := url.Parse(c.Access.Issuer)
-		if !c.Access.Enabled() || err != nil || issuer.Scheme != "https" ||
-			!strings.HasSuffix(issuer.Host, ".cloudflareaccess.com") ||
-			issuer.User != nil || issuer.Path != "" || issuer.RawQuery != "" || issuer.ForceQuery || issuer.Fragment != "" {
-			return fmt.Errorf("config: Cloudflare Access requires an HTTPS team issuer and an application audience")
+	g := c.Google
+	if c.Production {
+		if !g.Enabled() {
+			return fmt.Errorf("config: production requires GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI and SESSION_SECRET (at least 32 bytes)")
+		}
+		b := c.Budget
+		if b.DailyCallsPerUser <= 0 || b.MaxRequestMicroUSD <= 0 || b.DailyMicroUSD < b.MaxRequestMicroUSD || strings.TrimSpace(b.Directory) == "" {
+			return fmt.Errorf("config: production requires positive AI_DAILY_CALLS_PER_USER, AI_MAX_REQUEST_MICRO_USD, sufficient AI_DAILY_BUDGET_MICRO_USD and AI_USAGE_DIR")
+		}
+	}
+	if g != (GoogleConfig{}) {
+		u, err := url.Parse(g.RedirectURI)
+		if !g.Enabled() || err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.EscapedPath() != GoogleCallback || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+			return fmt.Errorf("config: Google login requires a complete web client, HTTPS callback at %s and SESSION_SECRET of at least 32 bytes", GoogleCallback)
 		}
 		if len(c.Documents.Paths) > 0 || c.Documents.Mode != DocumentsModeUploadOnly {
 			return fmt.Errorf("config: private workspaces only accept browser or API uploads")
@@ -818,6 +852,7 @@ func (c *Config) Validate() error {
 		name string
 		cfg  GateOperationConfig
 	}{
+		{"generation", c.Gates.Generation},
 		{"indexing", c.Gates.Indexing},
 		{"destructive", c.Gates.Destructive},
 	} {

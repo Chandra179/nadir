@@ -1,5 +1,53 @@
+import { useEffect, useState } from "react";
 import WorkspacePage from "../features/workspace/WorkspacePage";
+import { request, streamURL } from "../lib/http";
+
+type Session = { google: boolean; authenticated: boolean };
 
 export default function App() {
-  return <WorkspacePage />;
+  const [session, setSession] = useState<Session | "failed" | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const expired = () => setSession({ google: true, authenticated: false });
+    window.addEventListener("nadir:signed-out", expired);
+    void request<Session>("/api/v1/auth/session", { signal: controller.signal })
+      .then((status) => {
+        if (!controller.signal.aborted) setSession(status);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setSession("failed");
+      });
+    return () => {
+      controller.abort();
+      window.removeEventListener("nadir:signed-out", expired);
+    };
+  }, []);
+
+  if (session && session !== "failed" && (!session.google || session.authenticated)) {
+    return <WorkspacePage google={session.google} />;
+  }
+
+  return (
+    <main className="grid min-h-full place-items-center px-6 text-center">
+      <section className="max-w-sm">
+        <h1 className="font-serif-display text-5xl font-semibold">Nadir</h1>
+        {session === null ? (
+          <p className="mt-4 text-sm" role="status">Opening your workspace…</p>
+        ) : session === "failed" ? (
+          <p className="mt-4 text-sm" role="alert">Couldn’t reach Nadir. <a href="/" className="underline">Try again</a></p>
+        ) : (
+          <>
+            <p className="mt-4 text-sm text-[#5c6156]">Sign in to open your private documents and chats.</p>
+            {new URLSearchParams(location.search).get("login") === "failed" && (
+              <p role="alert" className="mt-4 text-sm text-[#b04a3f]">Google sign-in didn’t finish. Please try again.</p>
+            )}
+            <a href={streamURL("/api/v1/auth/google")} className="mt-6 inline-block rounded-lg bg-[#234840] px-6 py-3 text-sm font-medium text-white hover:bg-[#16352e]">
+              Sign in with Google
+            </a>
+          </>
+        )}
+      </section>
+    </main>
+  );
 }

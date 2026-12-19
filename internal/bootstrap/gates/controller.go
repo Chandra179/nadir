@@ -14,8 +14,7 @@ import (
 )
 
 // Operation identifies one independently tunable runtime capacity budget.
-// Hosted model limits are enforced by providers, so only
-// single-writer indexing and destructive mutations are gated here.
+// Provider concurrency uses separate gates at dispatch.
 type Operation string
 
 const (

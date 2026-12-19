@@ -1,4 +1,18 @@
 services:
+  app:
+    environment:
+      NADIR_PRODUCTION: "true"
+      GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:?Set GOOGLE_CLIENT_ID}"
+      GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:?Set GOOGLE_CLIENT_SECRET}"
+      GOOGLE_REDIRECT_URI: "${GOOGLE_REDIRECT_URI:?Set GOOGLE_REDIRECT_URI}"
+      SESSION_SECRET: "${SESSION_SECRET:?Set SESSION_SECRET}"
+      AI_DAILY_CALLS_PER_USER: "${AI_DAILY_CALLS_PER_USER:-100}"
+      AI_DAILY_BUDGET_MICRO_USD: "${AI_DAILY_BUDGET_MICRO_USD:?Set the daily site budget}"
+      AI_MAX_REQUEST_MICRO_USD: "${AI_MAX_REQUEST_MICRO_USD:?Set a worst-case cost per provider POST}"
+      AI_USAGE_DIR: "/var/lib/nadir/usage"
+      GATES_GENERATION_MAX_CONCURRENT: "${GATES_GENERATION_MAX_CONCURRENT:-2}"
+    volumes:
+      - usage:/var/lib/nadir/usage
   dashboard:
     build:
       context: ../../web/dashboard
@@ -11,3 +25,5 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+volumes:
+  usage: {}

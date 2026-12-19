@@ -87,8 +87,8 @@ use `cmd/api` and the same hosted inference configuration.
 - `documents.paths` sets source directories. `DOCUMENTS_PATHS` is a comma-separated
   override. Physical document and cache collection names are scoped to the
   embedding contract to prevent vector mixing. Chat history has its own collection.
-- Hosted multi-user Go deployments set `CLOUDFLARE_ACCESS_ISSUER` and
-  `CLOUDFLARE_ACCESS_AUDIENCE`. The validated Access subject selects private
+- Hosted multi-user Go deployments set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
+  `GOOGLE_REDIRECT_URI` and `SESSION_SECRET`. The verified Google subject selects private
   document, cache, history, and live chat state. Private workspaces use uploads.
 - Embedder task prefixes (`embedder.query_prefix`/`document_prefix`) apply at call sites, not in the embedder; changing either requires a reindex
 - The enrichment flag (`enrichment.contextual.enabled`) affects ingest only; enabling after a prior ingest requires a reindex

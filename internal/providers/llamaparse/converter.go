@@ -27,6 +27,12 @@ func New(addr, key string, timeout time.Duration) *Converter {
 	return &Converter{http: cloudhttp.New(addr, key, timeout), timeout: timeout, pollInterval: time.Second}
 }
 
+// WithPolicy configures dispatch limits before this client is shared.
+func (c *Converter) WithPolicy(policy cloudhttp.Policy) *Converter {
+	c.http.Policy = policy
+	return c
+}
+
 type job struct {
 	ID     string `json:"id"`
 	Status string `json:"status"`

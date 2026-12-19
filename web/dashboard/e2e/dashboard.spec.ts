@@ -21,6 +21,7 @@ async function json(route: Route, body: unknown, status = 200) {
 }
 
 async function installAPI(page: Page) {
+  await page.route("**/api/v1/auth/session", (route) => json(route, { google: false, authenticated: false }));
   let sessions: SessionState[] = [];
   let turnCount = 0;
   let nextTurn = 1;

@@ -424,25 +424,61 @@ func TestHostedQdrantEndpoint(t *testing.T) {
 	}
 }
 
-func TestPrivateWorkspacesRequireAccessIssuerAndAudience(t *testing.T) {
+func TestPrivateWorkspacesRequireGoogle(t *testing.T) {
 	t.Setenv("QDRANT_URL", "https://qdrant.example")
-	t.Setenv("CLOUDFLARE_ACCESS_ISSUER", "https://nadir.cloudflareaccess.com/")
-	t.Setenv("CLOUDFLARE_ACCESS_AUDIENCE", "")
-	if _, err := Load("config.yaml"); err == nil {
-		t.Fatal("accepted private workspaces without an application audience")
-	}
-	t.Setenv("CLOUDFLARE_ACCESS_AUDIENCE", "test-audience")
+	t.Setenv("GOOGLE_CLIENT_ID", "test-id")
+	t.Setenv("GOOGLE_CLIENT_SECRET", "test-secret")
+	t.Setenv("GOOGLE_REDIRECT_URI", "https://nadir.chan179.com/api/v1/auth/google/callback")
+	t.Setenv("SESSION_SECRET", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
 	cfg, err := Load("config.yaml")
-	if err != nil || !cfg.Access.Enabled() || cfg.Access.Issuer != "https://nadir.cloudflareaccess.com" {
-		t.Fatalf("expected both settings to enable private workspaces: %v", err)
+	if err != nil || !cfg.Google.Enabled() {
+		t.Fatalf("Google login: %v", err)
 	}
 	t.Setenv("DOCUMENTS_PATHS", "/shared")
 	if _, err := Load("config.yaml"); err == nil {
 		t.Fatal("accepted server-side shared source directories in private workspace mode")
 	}
 	t.Setenv("DOCUMENTS_PATHS", "")
-	t.Setenv("CLOUDFLARE_ACCESS_ISSUER", "https://cloudflareaccess.com.example.org")
+	t.Setenv("GOOGLE_REDIRECT_URI", "http://example.org"+GoogleCallback)
 	if _, err := Load("config.yaml"); err == nil {
-		t.Fatal("accepted an issuer outside cloudflareaccess.com")
+		t.Fatal("accepted insecure redirect")
 	}
+}
+
+func TestProductionRequiresIdentityAndPricedBudget(t *testing.T) {
+	t.Setenv("QDRANT_URL", "https://qdrant.example")
+	t.Setenv("NADIR_PRODUCTION", "true")
+	t.Setenv("GOOGLE_CLIENT_ID", "")
+	t.Setenv("GOOGLE_CLIENT_SECRET", "")
+	t.Setenv("GOOGLE_REDIRECT_URI", "")
+	t.Setenv("SESSION_SECRET", "")
+	t.Setenv("AI_DAILY_BUDGET_MICRO_USD", "5000000")
+	t.Setenv("AI_MAX_REQUEST_MICRO_USD", "1000")
+	mustFail := func() {
+		t.Helper()
+		if _, err := Load("config.yaml"); err == nil {
+			t.Fatal("accepted incomplete production configuration")
+		}
+	}
+	mustFail()
+	t.Setenv("GOOGLE_CLIENT_ID", "test-id")
+	t.Setenv("GOOGLE_CLIENT_SECRET", "test-secret")
+	t.Setenv("GOOGLE_REDIRECT_URI", "https://nadir.chan179.com/api/v1/auth/google/callback")
+	t.Setenv("SESSION_SECRET", "short")
+	mustFail()
+	t.Setenv("SESSION_SECRET", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+	cfg, err := Load("config.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Production || !cfg.Google.Enabled() || cfg.Gates.Indexing.MaxConcurrent != 1 || cfg.Gates.Generation.MaxConcurrent != 2 || cfg.Budget.DailyCallsPerUser != 100 {
+		t.Fatal("unexpected production defaults")
+	}
+	t.Setenv("AI_MAX_REQUEST_MICRO_USD", "")
+	mustFail()
+	t.Setenv("AI_MAX_REQUEST_MICRO_USD", "5000001")
+	mustFail()
+	t.Setenv("AI_MAX_REQUEST_MICRO_USD", "1")
+	t.Setenv("AI_DAILY_CALLS_PER_USER", "0")
+	mustFail()
 }

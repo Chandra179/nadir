@@ -93,12 +93,20 @@ reranker:
   adaptive_enabled: false # opt in until release-gated judgments confirm no quality regression
   adaptive_margin_threshold: 0.01 # rerank when dense/lexical top results disagree or fused top margin is below 1%
 
+# Production requires explicit site-wide and per-call micro-USD values.
+budget:
+  daily_calls_per_user: 100
+  directory: ".local/usage"
+
 # Process-local operation gates (bounded, finite queues). Indexing is
 # single-writer; destructive mutations have a separate budget. Documents
 # coordinates reset with indexing; Chat coordinates edits/deletions with its
 # active turns. A request exceeding queue_timeout fails with a capacity error.
 # These limits coordinate one API process only; they are not distributed.
 gates:
+  generation:
+    max_concurrent: 2
+    queue_timeout: 5s
   indexing:
     max_concurrent: 1
     queue_timeout: 5s

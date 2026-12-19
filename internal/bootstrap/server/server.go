@@ -50,7 +50,7 @@ func Server(ctx context.Context, cfg *config.Config) error {
 	}()
 
 	answer := cfg.Generator
-	answerClient := chatcompletion.New(answer.Addr, os.Getenv(answer.APIKeyEnv), answer.Model, answer.RequestTimeout, answer.MaxOutputTokens)
+	answerClient := chatcompletion.New(answer.Addr, os.Getenv(answer.APIKeyEnv), answer.Model, answer.RequestTimeout, answer.MaxOutputTokens).WithPolicy(graph.GenerationPolicy)
 	var gen generation.Generator
 	if answer.Enabled {
 		gen = answerClient
@@ -58,7 +58,7 @@ func Server(ctx context.Context, cfg *config.Config) error {
 	}
 
 	rewrite := cfg.Rewriter
-	rewriteClient := chatcompletion.New(rewrite.Addr, os.Getenv(rewrite.APIKeyEnv), rewrite.Model, rewrite.RequestTimeout, 128)
+	rewriteClient := chatcompletion.New(rewrite.Addr, os.Getenv(rewrite.APIKeyEnv), rewrite.Model, rewrite.RequestTimeout, 128).WithPolicy(graph.GenerationPolicy)
 	var rewriter rewriting.Rewriter
 	if rewrite.Enabled && cfg.History.Enabled {
 		rewriter = rewriteClient
@@ -95,17 +95,19 @@ func Server(ctx context.Context, cfg *config.Config) error {
 	}
 	var handler http.Handler
 	var drain func(context.Context) error
-	if cfg.Access.Enabled() {
+	if cfg.Google.Enabled() {
 		probes := api.NewRouter(http.NewServeMux(), api.NewDependencies(api.DependenciesConfig{
 			Readiness: ready, ReadinessTimeout: cfg.HTTP.ReadinessTimeout, Log: log,
 		}))
-		private := newPrivateWorkspaces(accessIdentity(cfg.Access), probes, func(ctx context.Context, subject string) (workspace, error) {
+		login := newGoogleLogin(cfg.Google)
+		private := newPrivateWorkspaces(login.identity, probes, func(ctx context.Context, subject string) (workspace, error) {
 			userCfg := scopeWorkspaceConfig(cfg, subject)
 			ctx, cancel := context.WithTimeout(ctx, cfg.HTTP.StartupTimeout)
 			defer cancel()
 			return newWorkspace(ctx, &userCfg, graph, gen, rewriter, ready, true, log)
 		}, log)
-		handler = http.NewCrossOriginProtection().Handler(private)
+		private.issuer, private.ledger = googleIssuer, graph.Budget
+		handler = login.handler(private)
 		drain = private.drain
 	} else {
 		local, err := newWorkspace(startupCtx, cfg, graph, gen, rewriter, ready, false, log)
@@ -113,6 +115,11 @@ func Server(ctx context.Context, cfg *config.Config) error {
 			return err
 		}
 		mux := http.NewServeMux()
+		mux.HandleFunc("GET "+sessionPath, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"google":false,"authenticated":false}`))
+		})
 		mux.Handle("/debug/metrics", metricsHandler(graph.Telemetry))
 		mux.Handle("/", local.handler)
 		handler, drain = mux, local.drain

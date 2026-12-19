@@ -1,6 +1,8 @@
+import { streamURL } from "../../lib/http";
 import type { MouseEvent, ReactNode } from "react";
 
 type Props = {
+  google?: boolean;
   deleteAllOpen: boolean;
   deleteAllBusy: boolean;
   deleteAllError: string;
@@ -22,7 +24,7 @@ function Backdrop({ children, className, onMouseDown }: { children: ReactNode; c
   return <div className={className} onMouseDown={onMouseDown}>{children}</div>;
 }
 
-export default function AdministrationPanel({ deleteAllOpen, deleteAllBusy, deleteAllError, onClose, onOpenDeleteAll, onCloseDeleteAll, onDeleteAll }: Props) {
+export default function AdministrationPanel({ google, deleteAllOpen, deleteAllBusy, deleteAllError, onClose, onOpenDeleteAll, onCloseDeleteAll, onDeleteAll }: Props) {
   const closeSettingsOnBackdrop = (event: MouseEvent<HTMLDivElement>) => {
     if (event.target === event.currentTarget) onClose();
   };
@@ -38,10 +40,15 @@ export default function AdministrationPanel({ deleteAllOpen, deleteAllBusy, dele
             <div className="flex items-start justify-between gap-4 mb-5">
               <div>
                 <div className="font-serif-display font-semibold text-[18px]">Settings</div>
-                <p className="text-[13px] text-[#8b8f81] mt-1">Manage this local reading room.</p>
+                <p className="text-[13px] text-[#8b8f81] mt-1">Manage your reading room.</p>
               </div>
               <button type="button" onClick={onClose} aria-label="Close settings" className="w-7 h-7 rounded-lg text-[#8b8f81] hover:bg-[#eeece3] hover:text-[#20241f]">×</button>
             </div>
+            {google && (
+              <form method="post" action={streamURL("/api/v1/auth/logout")} className="mb-4">
+                <button className="rounded-lg border border-[#dcd8c9] px-4 py-2 text-sm hover:bg-[#eeece3]">Sign out</button>
+              </form>
+            )}
             <div className="border-t border-[#e3e2d8] pt-4">
               <div className="text-[11px] tracking-[0.1em] uppercase text-[#8b8f81] mb-2">Chat history</div>
               <button type="button" onClick={onOpenDeleteAll} className="w-full flex items-center gap-3 rounded-[10px] border border-[#e8c9c4] bg-[#fff9f8] px-3.5 py-3 text-left text-[#b04a3f] hover:bg-[#fcefeb] transition">

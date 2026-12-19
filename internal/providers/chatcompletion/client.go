@@ -21,6 +21,12 @@ func New(addr, key, model string, timeout time.Duration, maxOutputTokens int) *C
 	return &Client{cloudhttp.New(addr, key, timeout), model, maxOutputTokens}
 }
 
+// WithPolicy configures dispatch limits before this client is shared.
+func (c *Client) WithPolicy(policy cloudhttp.Policy) *Client {
+	c.http.Policy = policy
+	return c
+}
+
 type message struct {
 	Role    string `json:"role"`
 	Content string `json:"content"`
