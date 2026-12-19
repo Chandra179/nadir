@@ -33,7 +33,8 @@ func TestLoadShippedYAML(t *testing.T) {
 		t.Fatalf("shipped config must leave source directories opt-in, got %v", cfg.Documents.Paths)
 	}
 	if cfg.Embedder.Model != "@cf/google/embeddinggemma-2" || cfg.Embedder.Dimensions != 768 ||
-		cfg.Generator.Model != "qwen/qwen3.8-27b" || cfg.Reranker.Enabled || cfg.PDF.Enabled {
+		cfg.Generator.Model != "openai/gpt-oss-20b" || cfg.Chat.MaxContextTokens != 1600 ||
+		cfg.Rewriter.Turns != 2 || cfg.Rewriter.Model != "qwen/qwen3.8-27b" || cfg.Reranker.Enabled || cfg.PDF.Enabled {
 		t.Fatal("shipped configuration must use hosted model defaults with optional roles off")
 	}
 	if cfg.Search.Fusion.Enabled || cfg.Search.Fusion.RRFK != 60 || cfg.Search.Fusion.DenseWeight != 1 || cfg.Search.Fusion.BM25Weight != 1 {

@@ -16,6 +16,31 @@ import (
 	"nadir/internal/core/observability"
 )
 
+func TestReasoningEffortByModel(t *testing.T) {
+	for model, want := range map[string]string{
+		"openai/gpt-oss-20b":  "low",
+		"openai/gpt-oss-120b": "low",
+		"qwen/qwen3.8-27b":    "none",
+		"custom-model":        "",
+	} {
+		t.Run(model, func(t *testing.T) {
+			client := New("https://example.com", "fake", model, time.Second, 512)
+			data, err := json.Marshal(client.buildRequest([]message{{"user", "question"}}, true, 0))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var body map[string]any
+			if err := json.Unmarshal(data, &body); err != nil {
+				t.Fatal(err)
+			}
+			got, present := body["reasoning_effort"]
+			if present != (want != "") || (present && got != want) {
+				t.Errorf("reasoning_effort = %v, present = %v, want %q", got, present, want)
+			}
+		})
+	}
+}
+
 func TestHostedChatRoles(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body request

@@ -32,14 +32,26 @@ type request struct {
 	Stream              bool      `json:"stream"`
 	Temperature         float64   `json:"temperature"`
 	MaxCompletionTokens int       `json:"max_completion_tokens"`
-	ReasoningEffort     string    `json:"reasoning_effort"`
+	ReasoningEffort     string    `json:"reasoning_effort,omitempty"`
 }
 
 func (c *Client) start(ctx context.Context, messages []message, stream bool, temperature float64) (*http.Response, error) {
-	return c.http.Post(ctx, "/chat/completions", request{
+	return c.http.Post(ctx, "/chat/completions", c.buildRequest(messages, stream, temperature))
+}
+
+func (c *Client) buildRequest(messages []message, stream bool, temperature float64) request {
+	// GPT-OSS requires reasoning. Leave the optional field out for unknown models.
+	var effort string
+	switch c.model {
+	case "openai/gpt-oss-20b", "openai/gpt-oss-120b":
+		effort = "low"
+	case "qwen/qwen3.8-27b":
+		effort = "none"
+	}
+	return request{
 		Model: c.model, Messages: messages, Stream: stream,
-		Temperature: temperature, MaxCompletionTokens: c.maxOutputTokens, ReasoningEffort: "none",
-	})
+		Temperature: temperature, MaxCompletionTokens: c.maxOutputTokens, ReasoningEffort: effort,
+	}
 }
 
 func (c *Client) complete(ctx context.Context, system, user string, temperature float64) (string, error) {

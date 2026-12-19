@@ -127,7 +127,7 @@ generator:
   enabled: true      # set true to enable hosted answer generation; the dashboard or POST /api/v1/turns with generate=true
   addr: "https://api.groq.com/openai/v1"
   api_key_env: "GROQ_API_KEY"
-  model: "qwen/qwen3.8-27b"  # explicitly configured answer model; evaluation commands are in eval/README.md; no automatic model fallback
+  model: "openai/gpt-oss-20b"  # low reasoning effort, no automatic fallback
 
   request_timeout: 120s
   max_output_tokens: 512 # bound answer generation; prevents an unending stream
@@ -135,7 +135,7 @@ generator:
 
 chat:
   # Chat use-case tuning: prompt assembly and the streaming turn lifecycle.
-  max_context_tokens: 2800  # token budget for retrieved chunks (~70% of 4k ctx window)
+  max_context_tokens: 1600  # estimated token budget for retrieved chunks
   event_buffer: 4096
   max_event_log_bytes: 1048576   # 1 MiB replay log per turn
   max_retained_turns: 64
@@ -149,7 +149,7 @@ rewriter:
   # original question. First turns skip rewriting, and rewrite failure falls
   # back to the raw query. An attempted rewrite costs one extra LLM call.
   enabled: true
-  turns: 4           # prior turns fed to the rewriter
+  turns: 2           # prior turns fed to the rewriter
   request_timeout: 8s
   addr: "https://api.groq.com/openai/v1"
   api_key_env: "GROQ_API_KEY"

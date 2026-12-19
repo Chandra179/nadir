@@ -71,7 +71,8 @@ applies to the Go API, including behind Cloudflare Access.
 | Role | Default | Configuration |
 |---|---|---|
 | Embeddings | Cloudflare `@cf/google/embeddinggemma-2`, 768 dimensions | `embedder` |
-| Answers and follow-up rewrites | Groq `qwen/qwen3.8-27b` with reasoning disabled | `generator`, `rewriter` |
+| Answers | Groq `openai/gpt-oss-20b` with low reasoning effort | `generator` |
+| Follow-up rewrites | Groq `qwen/qwen3.8-27b` with reasoning disabled | `rewriter` |
 | Contextual enrichment (opt-in) | Groq `qwen/qwen3.8-27b` | `enrichment.contextual` |
 | Reranking (opt-in) | Cloudflare `@cf/baai/bge-reranker-base` | `reranker` |
 | PDF parsing (opt-in) | LlamaParse Agentic | `pdf` |
@@ -79,6 +80,16 @@ applies to the Go API, including behind Cloudflare Access.
 Every role has an explicit endpoint, request timeout, and credential variable
 in [config.yaml](internal/bootstrap/configuration/config.yaml). Ragas has
 independent [configuration and model defaults](eval/README.md).
+
+The shipped API limits retrieved evidence to an estimated 1,600 tokens
+(`chat.max_context_tokens`). GPT-OSS shares its 512 completion tokens between
+reasoning and the visible answer. Set `GENERATOR_MODEL=qwen/qwen3.8-27b` to
+switch back to answers with reasoning disabled. Restart the API after changing
+settings. Switching answer models alone requires no reindex.
+
+Follow-up rewrites use up to two prior turns (`REWRITE_TURNS`). Set
+`REWRITE_ENABLED=false` to skip that extra model call. Short rewrites and
+optional enrichment use Qwen to reserve all 128 completion tokens for text.
 
 ## Reindex and cut over
 
