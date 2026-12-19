@@ -62,13 +62,14 @@ type ChatConfig struct {
 
 // HTTPConfig controls the API listener and its request/server timeouts.
 type HTTPConfig struct {
-	Addr             string        `yaml:"addr"`
-	ReadTimeout      time.Duration `yaml:"read_timeout"`
-	WriteTimeout     time.Duration `yaml:"write_timeout"`
-	IdleTimeout      time.Duration `yaml:"idle_timeout"`
-	StartupTimeout   time.Duration `yaml:"startup_timeout"`
-	ShutdownTimeout  time.Duration `yaml:"shutdown_timeout"`
-	ReadinessTimeout time.Duration `yaml:"readiness_timeout"`
+	Addr              string        `yaml:"addr"`
+	ReadTimeout       time.Duration `yaml:"read_timeout"`
+	UploadReadTimeout time.Duration `yaml:"upload_read_timeout"`
+	WriteTimeout      time.Duration `yaml:"write_timeout"`
+	IdleTimeout       time.Duration `yaml:"idle_timeout"`
+	StartupTimeout    time.Duration `yaml:"startup_timeout"`
+	ShutdownTimeout   time.Duration `yaml:"shutdown_timeout"`
+	ReadinessTimeout  time.Duration `yaml:"readiness_timeout"`
 }
 
 const GoogleCallback = "/api/v1/auth/google/callback"

@@ -41,6 +41,7 @@ type DependenciesConfig struct {
 	DocumentsMode           string
 	MaxDocumentFileBytes    int64
 	MaxUploadBytes          int64
+	UploadReadTimeout       time.Duration
 	Readiness               ReadinessFunc
 	ReadinessTimeout        time.Duration
 	Log                     *slog.Logger
@@ -58,6 +59,7 @@ type dependencies struct {
 	documentsMode           string
 	maxDocumentFileBytes    int64
 	maxUploadBytes          int64
+	uploadReadTimeout       time.Duration
 	readiness               ReadinessFunc
 	readinessTimeout        time.Duration
 	turns                   *chatapi.Handlers
@@ -93,6 +95,7 @@ func NewDependencies(cfg DependenciesConfig) *dependencies {
 		documentsMode:           cfg.DocumentsMode,
 		maxDocumentFileBytes:    cfg.MaxDocumentFileBytes,
 		maxUploadBytes:          cfg.MaxUploadBytes,
+		uploadReadTimeout:       cfg.UploadReadTimeout,
 		readiness:               cfg.Readiness,
 		readinessTimeout:        readinessTimeout,
 		turns:                   chatapi.NewDependencies(chatapi.DependenciesConfig{Chat: cfg.Chat, TopK: topK, MaxTopK: maxTopK}),

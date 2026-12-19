@@ -179,6 +179,7 @@ func newWorkspace(ctx context.Context, cfg *config.Config, graph *runtime.Runtim
 		HistorySessionPageSize:  cfg.History.SessionPageSize,
 		MaxDocumentFileBytes:    cfg.Ingest.MaxFileBytes,
 		MaxUploadBytes:          cfg.Ingest.MaxUploadBytes,
+		UploadReadTimeout:       cfg.HTTP.UploadReadTimeout,
 		ReadinessTimeout:        cfg.HTTP.ReadinessTimeout,
 		Readiness:               ready,
 		Log:                     log,

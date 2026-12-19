@@ -21,6 +21,9 @@ func TestLoadShippedYAML(t *testing.T) {
 	if cfg.Chat.Adaptive {
 		t.Fatal("adaptive routing should be opt-in")
 	}
+	if cfg.HTTP.UploadReadTimeout <= cfg.HTTP.ReadTimeout {
+		t.Fatal("uploads need a longer read deadline than ordinary requests")
+	}
 	if cfg.HTTP.WriteTimeout != 0 {
 		t.Fatalf("HTTP.WriteTimeout = %v, want 0 (disabled)", cfg.HTTP.WriteTimeout)
 	}

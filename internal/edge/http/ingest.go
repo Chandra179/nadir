@@ -4,13 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"nadir/internal/edge/http/respond"
-	"net/http"
-
 	"log/slog"
+	"net"
+	"net/http"
+	"time"
 
 	config "nadir/internal/bootstrap/configuration"
 	"nadir/internal/core/documents/indexing"
+	"nadir/internal/edge/http/respond"
 )
 
 type ingestResponse struct {
@@ -29,6 +30,13 @@ type ingestResponse struct {
 // SHA-256 duplicates are skipped. The endpoint always returns JSON.
 func (d *dependencies) Ingest(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	// Extend only the body deadline. Headers and other routes retain the server timeout.
+	if d.uploadReadTimeout > 0 {
+		err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(d.uploadReadTimeout))
+		if err != nil && !errors.Is(err, http.ErrNotSupported) {
+			d.log.Warn("set upload read deadline", slog.Any("error", err))
+		}
+	}
 	if d.maxUploadBytes > 0 {
 		r.Body = http.MaxBytesReader(w, r.Body, d.maxUploadBytes)
 	}
@@ -39,6 +47,10 @@ func (d *dependencies) Ingest(w http.ResponseWriter, r *http.Request) {
 		defer func() { _ = form.RemoveAll() }()
 	}
 	if err != nil {
+		if timeout, ok := errors.AsType[net.Error](err); ok && timeout.Timeout() {
+			d.respondIngestError(w, http.StatusRequestTimeout, "Upload timed out. Retry on a faster connection or upload a smaller file.")
+			return
+		}
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			d.respondIngestError(w, http.StatusRequestEntityTooLarge, "upload exceeds the configured size limit")
 			return
