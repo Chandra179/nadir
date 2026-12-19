@@ -55,7 +55,7 @@ function EditIcon() {
 function AttachmentCards({ files }: { files: string[] }) {
   if (!files.length) return null;
   return (
-    <div className="flex flex-wrap gap-2 mb-2">
+    <div className="flex flex-wrap justify-end gap-2 mb-2">
       {files.map((file) => (
         <div key={file} className="w-[118px] bg-panel border border-line rounded-[12px] px-2.5 py-2.5 flex flex-col items-start gap-2">
           <div className="w-7 h-7 rounded-[7px] bg-wash text-accent flex items-center justify-center"><Icon name="FileText" size={16} /></div>
@@ -262,7 +262,7 @@ export default function TurnCard({ turn, sequence = turn.sequence ?? 0, editing 
     return (
       <div className="mb-8" data-pending-turn>
         <AttachmentCards files={turn.attached_files ?? []} />
-        <div className="flex flex-col items-start mb-3.5">
+        <div className="flex flex-col items-end mb-3.5">
           <div data-copy-text className="question">{turn.query}</div>
         </div>
         <PendingTrace />
@@ -271,6 +271,7 @@ export default function TurnCard({ turn, sequence = turn.sequence ?? 0, editing 
   }
 
   const hasAnswer = Boolean(turn.has_answer || turn.answer);
+  const noMatches = !hasAnswer && !turn.streaming && !turn.generate_error && !turn.results.length;
   const hasTrace = !turn.error && (hasAnswer || turn.stream_url || turn.generate_error);
   const showThinkTrace = hasTrace && (!turn.streaming || !hasAnswer || Boolean(turn.generate_error));
   const trace = (
@@ -287,7 +288,7 @@ export default function TurnCard({ turn, sequence = turn.sequence ?? 0, editing 
         {turn.results.map((result, index) => <span key={`${result.file_path}-${result.line_start}-text-${index}`}>{result.text}</span>)}
       </div>
 
-      <div className="nadir-turn-q flex flex-col items-start">
+      <div className="nadir-turn-q flex flex-col items-end">
         {!editing ? (
           <div data-copy-text className="question">{turn.query}</div>
         ) : (
@@ -300,7 +301,7 @@ export default function TurnCard({ turn, sequence = turn.sequence ?? 0, editing 
         )}
 
         {!editing && (
-          <div className="nadir-msg-actions flex items-center gap-0.5 mt-1.5 mb-3.5">
+          <div className="nadir-msg-actions flex items-center gap-0.5 mt-1 mb-2">
             <CopyButton text={turn.query} label="Copy question" />
             <button type="button" onClick={onEdit} aria-label="Edit question" title="Edit" className="p-1.5 text-muted hover:text-ink rounded-md transition"><EditIcon /></button>
           </div>
@@ -316,10 +317,18 @@ export default function TurnCard({ turn, sequence = turn.sequence ?? 0, editing 
               <Icon name="Layers" /> Nadir
               {citations.length > 0 && <span>· {citations.length} {citations.length === 1 ? "source" : "sources"}</span>}
             </div>
+          ) : noMatches ? (
+            <>
+              <p className="text-base leading-relaxed">I couldn’t find a matching passage. Try rephrasing your question or adding a document.</p>
+              <details className="mt-3 text-sm text-muted">
+                <summary className="cursor-pointer hover:text-accent">Search details</summary>
+                {trace}
+              </details>
+            </>
           ) : trace}
 
           {hasAnswer && (
-            <div className={`nadir-turn-a text-[17px] text-ink leading-[1.7] ${turn.streaming ? "nadir-streaming" : ""}`}>
+            <div className={`nadir-turn-a text-base text-ink leading-[1.7] ${turn.streaming ? "nadir-streaming" : ""}`}>
               <p className="whitespace-pre-wrap" data-copy-text><AnswerText text={turn.answer ?? ""} citations={citations} sourcePrefix={sourcePrefix} onCitation={setSelectedCitation} /></p>
               <div className="nadir-msg-actions flex items-center gap-0.5 mt-1.5 -ml-1.5"><CopyButton text={turn.answer ?? ""} /></div>
               <EvidenceSources citations={citations} sourcePrefix={sourcePrefix} selected={selectedCitation} onSelect={setSelectedCitation} />
@@ -333,7 +342,7 @@ export default function TurnCard({ turn, sequence = turn.sequence ?? 0, editing 
             </div>
           )}
           {!hasAnswer && turn.streaming && (
-            <div className="nadir-turn-a text-[17px] text-ink leading-[1.7] nadir-streaming">
+            <div className="nadir-turn-a text-base text-ink leading-[1.7] nadir-streaming">
               <p className="nadir-answer" data-copy-text />
               <div className="nadir-msg-actions flex items-center gap-0.5 mt-1.5 -ml-1.5"><CopyButton text="" /></div>
             </div>

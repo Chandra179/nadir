@@ -140,7 +140,7 @@ test("runs the document, chat, edit-prune, and deletion workflows", async ({ pag
   expect(api.editRequests).toHaveLength(1);
   expect(api.editRequests[0]).toMatchObject({ edit: true, edit_sequence: 0, session_id: "session-turn-1" });
 
-  await page.getByRole("button", { name: "Chat options" }).first().click();
+  await page.getByRole("button", { name: /^Delete chat / }).first().click();
   await expect(page.getByText("Delete chat?", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(page.getByText("A chat")).not.toBeVisible();

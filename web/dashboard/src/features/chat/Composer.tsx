@@ -86,7 +86,7 @@ export default function Composer({
           </div>
         )}
 
-        <div className="composer-box px-[18px] pt-[16px] pb-[12px]">
+        <div className="composer-box px-4 pt-3 pb-2">
           <textarea
             ref={inputRef}
             aria-label="Ask about your documents"
@@ -96,7 +96,7 @@ export default function Composer({
             placeholder="Ask about your documents…"
             rows={1}
             required
-            className="w-full resize-none bg-transparent outline-none text-[17px] min-h-14 leading-[1.6] pb-2.5 placeholder:text-muted max-h-[160px]"
+            className="w-full resize-none bg-transparent outline-none text-base min-h-10 leading-[1.6] pb-2.5 placeholder:text-muted max-h-[160px]"
           />
           <div className="flex items-center gap-2">
             <div ref={menuRef} className="relative">
@@ -136,7 +136,7 @@ export default function Composer({
               type={stopMode ? "button" : "submit"}
               onClick={stopMode ? onStop : undefined}
               aria-label={stopMode ? "Stop response" : "Send message"}
-              className="ml-auto size-10 rounded-full bg-accent text-white flex items-center justify-center hover:bg-accent-dark transition"
+              className="ml-auto size-9 rounded-full bg-accent text-white flex items-center justify-center hover:bg-accent-dark transition"
             >
               {stopMode ? <StopIcon /> : <Icon name="ArrowUp" size={20} />}
             </button>

@@ -35,6 +35,15 @@ describe("TurnCard", () => {
     expect(screen.queryByText("No matching chunks.")).not.toBeInTheDocument();
   });
 
+  it("shows a short message with expandable search details for an empty result", async () => {
+    const user = userEvent.setup();
+    render(<TurnCard turn={{ ...turn, answer: undefined, has_answer: false, results: [], count: 0 }} onEdit={vi.fn()} />);
+    expect(screen.getByText(/matching passage/)).toBeVisible();
+    expect(screen.getByText("No matching chunks.")).not.toBeVisible();
+    await user.click(screen.getByText("Search details"));
+    expect(screen.getByText("No matching chunks.")).toBeVisible();
+  });
+
   it("keeps retrieval inspection available below an answer", async () => {
     const user = userEvent.setup();
     render(<TurnCard turn={turn} onEdit={vi.fn()} />);

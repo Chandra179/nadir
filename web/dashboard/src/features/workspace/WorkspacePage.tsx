@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import Icon from "../../components/Icon";
+import DeleteDialog from "../../components/DeleteDialog";
 import Dialog from "../../components/Dialog";
 import type { Session, Turn } from "../../lib/api-contract";
 import { useTurnStream } from "../../hooks/useTurnStream";
@@ -305,19 +306,11 @@ export default function WorkspacePage({ google = false }: { google?: boolean }) 
   return (
     <div className="flex h-dvh overflow-hidden relative bg-white">
       {deleteSessionTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setDeleteSessionTarget(null); }}>
-          <section className="bg-white border border-line rounded-[16px] shadow-xl w-full max-w-[340px] p-6 text-center">
-            <div className="font-semibold text-[16px] mb-1">Delete chat?</div>
-            <p className="text-[13px] text-muted mb-5 truncate">{deleteSessionTarget.title}</p>
-            <div className="flex justify-center gap-2">
-              <button type="button" onClick={() => setDeleteSessionTarget(null)} className="text-[13.5px] text-muted border border-line rounded-lg px-3.5 py-2 hover:bg-panel transition">Cancel</button>
-              <button type="button" onClick={() => void confirmDeleteSession()} className="text-[13.5px] text-white bg-danger rounded-lg px-3.5 py-2 flex items-center gap-2 hover:bg-red-800 transition">
-                <Icon name="Trash2" size={14} />
-                Delete
-              </button>
-            </div>
-          </section>
-        </div>
+        <DeleteDialog
+          chatTitle={deleteSessionTarget.title || "New chat"}
+          onCancel={() => setDeleteSessionTarget(null)}
+          onConfirm={() => void confirmDeleteSession()}
+        />
       )}
 
       {mobile ? (

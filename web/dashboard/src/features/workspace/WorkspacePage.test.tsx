@@ -111,6 +111,46 @@ describe("Focus navigation", () => {
     expect(screen.getByRole("textbox")).toHaveValue("Keep this draft");
   });
 
+  it("resizes by keyboard, respects bounds and restores the width after collapse", async () => {
+    const user = workspace();
+    const divider = screen.getByRole("separator", { name: "Resize sidebar" });
+    divider.focus();
+    await user.keyboard("{Home}{ArrowLeft}");
+    expect(divider).toHaveAttribute("aria-valuenow", "208");
+    await user.keyboard("{End}{ArrowRight}");
+    expect(divider).toHaveAttribute("aria-valuenow", "420");
+    await user.keyboard("{ArrowLeft}");
+    await user.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    expect(screen.queryByRole("separator")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Expand sidebar" }));
+    expect(screen.getByRole("complementary")).toHaveStyle({ width: "412px" });
+    const handle = screen.getByRole("separator");
+    // jsdom has no pointer capture API. Dispatch the drag events on the handle.
+    handle.setPointerCapture = vi.fn();
+    await user.pointer([
+      { target: handle, keys: "[MouseLeft>]", coords: { clientX: 412 } },
+      { target: handle, coords: { clientX: 300 } },
+      { target: handle, keys: "[/MouseLeft]", coords: { clientX: 300 } },
+    ]);
+    expect(handle.setPointerCapture).toHaveBeenCalled();
+    expect(handle).toHaveAttribute("aria-valuenow", "300");
+    expect(localStorage.getItem("nadir.sidebarWidth")).toBe("300");
+    await user.dblClick(handle);
+    expect(screen.getByRole("complementary")).toHaveStyle({ width: "264px" });
+  });
+
+  it("requires confirmation before deleting a saved chat", async () => {
+    const user = workspace();
+    const trash = await screen.findByRole("button", { name: "Delete chat Saved chat" });
+    await user.click(trash);
+    expect(screen.getByRole("dialog", { name: "Delete chat?" })).toHaveTextContent("Saved chat");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(fetch).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: "DELETE" }));
+    await user.click(trash);
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining("/api/v1/sessions/one"), expect.objectContaining({ method: "DELETE" }));
+  });
+
   it("opens a mobile drawer and dismisses it for settings and new chats", async () => {
     const user = workspace(true);
     const open = screen.getByRole("button", { name: "Open sidebar" });
@@ -118,7 +158,7 @@ describe("Focus navigation", () => {
     await user.click(open);
     expect(screen.getByRole("dialog", { name: "Navigation" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Open settings" }));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Navigation" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sign out" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Close settings" }));
     await user.click(open);

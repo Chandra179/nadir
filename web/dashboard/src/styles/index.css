@@ -4,11 +4,11 @@
   --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
   --color-ink: #182236;
   --color-muted: #59667e;
-  --color-panel: #f5f7fb;
+  --color-panel: #fafafa;
   --color-line: #dfe4ed;
   --color-accent: #3657e7;
   --color-accent-dark: #2844c2;
-  --color-wash: #e7edff;
+  --color-wash: #e8f3ff;
   --color-danger: #b42335;
 }
 
@@ -20,19 +20,34 @@
   svg { flex-shrink: 0; }
   button:focus-visible, a:focus-visible { @apply outline-2 outline-accent outline-offset-1; }
   dialog { @apply bg-white text-ink; }
-  dialog::backdrop { @apply bg-ink/35; }
+  dialog::backdrop { @apply bg-ink/20; }
 }
 
 .drawer { margin: 0; height: 100dvh; max-height: none; max-width: 86vw; }
 .sidebar {
-  @apply flex h-full w-[264px] max-w-[86vw] flex-none flex-col gap-1.5 bg-panel px-4 py-5 overflow-y-auto;
+  @apply flex h-full w-[264px] max-w-[86vw] flex-none flex-col gap-0.5 bg-panel px-2.5 py-3 overflow-y-auto;
 }
-.sidebar.rail { width: 76px; }
+.sidebar.rail { width: 60px; }
 .sidebar-action {
-  @apply flex items-center gap-2.5 rounded-xl min-h-11 min-w-11 px-3 text-muted text-sm transition-colors;
+  @apply flex items-center gap-2.5 rounded-lg min-h-9 min-w-9 px-2.5 text-ink/90 text-sm transition-colors;
 }
-.sidebar-action:hover { @apply bg-wash text-accent; }
-.sidebar-action.primary { @apply bg-accent text-white font-semibold hover:bg-accent-dark; }
+.sidebar-action:hover { @apply bg-black/5 text-ink; }
+@media (hover: hover) {
+  .chat-row:not(:hover):not(:focus-within) .chat-delete { opacity: 0; }
+}
+.sidebar-divider {
+  @apply relative z-10 w-2 -mx-1 shrink-0 touch-none cursor-col-resize select-none;
+}
+.sidebar-divider::before {
+  content: "";
+  @apply absolute inset-y-0 left-1/2 w-px bg-black/5;
+}
+.sidebar-divider:is(:hover, :active, :focus-visible)::before { @apply bg-accent w-0.5; }
+.sidebar-divider:focus-visible { outline: none; }
+.sidebar-divider:active::before { @apply bg-accent-dark; }
+@media (pointer: coarse) {
+  .sidebar-action, .chat-delete { min-height: 44px; }
+}
 .rail .sidebar-action { @apply justify-center; }
 
 .composer-box {
@@ -40,7 +55,7 @@
   box-shadow: 0 6px 32px #1727580d, 0 2px 6px #17275808;
 }
 .question {
-  @apply whitespace-pre-wrap text-[clamp(24px,2.6vw,38px)] font-bold leading-tight tracking-tight;
+  @apply max-w-[85%] sm:max-w-[72%] rounded-[18px] bg-wash px-4 py-2.5 whitespace-pre-wrap text-[15px] leading-relaxed;
 }
 #reader-inner, .feedback { overflow-wrap: anywhere; }
 .feedback { @apply text-xs text-muted; }
