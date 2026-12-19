@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+cd "$HOME/work/nadir"
+[ "$(id -u)" != 0 ] || exit 1
+[ "$(git branch --show-current)" = main ] || { echo "Expected main" >&2; exit 1; }
+GIT_TERMINAL_PROMPT=0 git ls-remote --exit-code origin refs/heads/main >/dev/null
+for unit in nadir-update.service nadir-update.timer; do
+    install -Dm644 "deploy/compose/$unit" "$HOME/.config/systemd/user/$unit"
+done
+systemctl --user daemon-reload
+systemctl --user enable --now nadir-update.timer
+systemctl --user list-timers nadir-update.timer

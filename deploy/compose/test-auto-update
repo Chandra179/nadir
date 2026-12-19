@@ -1,0 +1,50 @@
+#!/bin/sh
+# Exercise real Git fast-forwards without a registry or a running service.
+set -eu
+updater=$(realpath "$(dirname "$0")/auto-update")
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export HOME="$tmp" PATH="$tmp:$PATH" GIT_CONFIG_NOSYSTEM=1
+git init -q -b main "$tmp/source"
+cd "$tmp/source"
+git config user.name Tester
+git config user.email tester@example.org
+mkdir -p deploy/compose
+cat > deploy/compose/install-service <<'INSTALL'
+#!/bin/sh
+echo attempt >> "$HOME/log"
+[ "$CASE" != failure ]
+INSTALL
+chmod +x deploy/compose/install-service
+git add .
+git commit -qm first
+first=$(git rev-parse HEAD)
+git clone -q . "$HOME/work/nadir"
+git commit --allow-empty -qm second
+export TARGET=$(git rev-parse HEAD)
+cat > "$tmp/podman" <<'PODMAN'
+#!/bin/sh
+case "$1" in
+    container) echo "${RUNNING:-old}" ;;
+    pull) case "$CASE:$3" in missing:*dashboard*) exit 1;; esac ;;
+    image) if [ "$CASE" = mismatch ]; then echo wrong; else echo "$TARGET"; fi ;;
+    *) exit 1 ;;
+esac
+PODMAN
+chmod +x "$tmp/podman"
+cd "$HOME/work/nadir"
+for scenario in missing mismatch; do
+    if CASE=$scenario "$updater"; then exit 1; fi
+    [ "$(git rev-parse HEAD)" = "$first" ]
+    [ ! -e "$HOME/log" ]
+done
+CASE=ok "$updater"
+[ "$(git rev-parse HEAD)" = "$TARGET" ]
+RUNNING=$TARGET CASE=ok "$updater"
+[ "$(wc -l < "$HOME/log")" -eq 1 ]
+git -C "$tmp/source" commit --allow-empty -qm third
+TARGET=$(git -C "$tmp/source" rev-parse HEAD)
+if CASE=failure "$updater"; then exit 1; fi
+if CASE=ok "$updater"; then exit 1; fi
+[ "$(wc -l < "$HOME/log")" -eq 2 ]
+echo "Update checks passed"

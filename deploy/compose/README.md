@@ -122,8 +122,42 @@ curl -fsS http://127.0.0.1:8100/api/v1/ready
 journalctl --user -u nadir.service -n 30
 ```
 
-For updates, pull with `git pull --ff-only` and rerun `deploy/compose/install-service`.
+For manual updates, pull with `git pull --ff-only` and rerun `deploy/compose/install-service`.
 Run `systemctl --user restart nadir.service` after changes to `~/.config/secrets/nadir.env`. This interrupts
 active chats. To stop the stack and disable startup, run
 `systemctl --user disable --now nadir.service`. Keep the credentials private and avoid
 sharing Compose config output, which contains interpolated credentials.
+
+### Automatic VPS updates
+
+After the first working deployment, run this once as the same rootless
+deployment user. Use a clean checkout on main, persistent GHCR login as above,
+noninteractive Git read access and a lingering systemd user manager.
+Only enable this for a trusted repository. Protect main and restrict GHCR
+write access because published revisions can run code as the deployment user.
+
+```sh
+cd ~/work/nadir
+git pull --ff-only
+deploy/compose/enable-updates
+```
+
+The timer checks the current main tip every two minutes. It waits for both
+commit-tagged images and checks their revision labels before fast-forwarding
+and running the installer. A missing image while CI is running will be retried.
+If main advances again, intermediate commits can be skipped. A failed build
+leaves the running version in place. Updates interrupt active chats.
+
+The installer checks readiness and attempts to restore the previous image
+pair on activation failure when both old containers were available. This
+does not revert the checkout, configuration or data. After an installer
+failure, the timer skips that revision to avoid repeated outages. After
+fixing the cause, retry with `deploy/compose/install-service` or push a new
+revision. Re-run `enable-updates` after changes to the timer or updater unit.
+
+```sh
+systemctl --user list-timers nadir-update.timer
+journalctl --user -u nadir-update.service -n 50
+# Pause future checks before manual maintenance. Let any active update finish.
+systemctl --user disable --now nadir-update.timer
+```
