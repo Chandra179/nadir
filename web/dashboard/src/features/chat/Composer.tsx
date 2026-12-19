@@ -1,28 +1,35 @@
 import Icon from "../../components/Icon";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, type KeyboardEvent } from "react";
+
+export type Attachment = {
+  name: string;
+  batch?: symbol;
+  progress?: number;
+  error?: string;
+};
 
 type Props = {
   query: string;
-  attachedFiles: string[];
+  attachments: Attachment[];
   busy: boolean;
   activeTurnID: string | null;
   uploading: boolean;
-  uploadMessage: string | null;
+  blocked: boolean;
   onQueryChange: (query: string) => void;
   onSubmit: () => void;
   onStop: () => void;
   picker: React.RefObject<HTMLInputElement | null>;
-  onUpload: (files: File[]) => Promise<void>;
+  onUpload: (files: File[], replace?: string) => Promise<void>;
   onRemoveAttachment: (name: string) => void;
 };
 
 export default function Composer({
   query,
-  attachedFiles,
+  attachments,
   busy,
   activeTurnID,
   uploading,
-  uploadMessage,
+  blocked,
   onQueryChange,
   onSubmit,
   onStop,
@@ -30,17 +37,18 @@ export default function Composer({
   onUpload,
   onRemoveAttachment,
 }: Props) {
-  const [fileMenuOpen, setFileMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-  const inputRef = useRef<HTMLTextAreaElement | null>(null);
-
+  const replacement = useRef<string | undefined>(undefined);
   useEffect(() => {
-    const closeMenu = (event: MouseEvent) => {
-      if (!menuRef.current?.contains(event.target as Node)) setFileMenuOpen(false);
-    };
-    document.addEventListener("mousedown", closeMenu);
-    return () => document.removeEventListener("mousedown", closeMenu);
-  }, []);
+    const input = picker.current;
+    const reset = () => { replacement.current = undefined; };
+    input?.addEventListener("cancel", reset);
+    return () => input?.removeEventListener("cancel", reset);
+  }, [picker]);
+  const choose = (name?: string) => {
+    replacement.current = name;
+    picker.current?.click();
+  };
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     const input = inputRef.current;
@@ -64,31 +72,36 @@ export default function Composer({
         className="mx-auto max-w-[720px]"
         onSubmit={(event) => { event.preventDefault(); onSubmit(); }}
       >
-        {attachedFiles.length > 0 && (
-          <div id="composer-attachments" className="flex flex-wrap gap-2.5 mb-2.5">
-            {attachedFiles.map((file) => (
-              <div key={file} className="relative flex items-center gap-2.5 w-[196px] flex-none bg-panel border border-line rounded-[14px] pl-2.5 pr-7 py-2">
-                <div className="w-8 h-8 rounded-[9px] bg-wash text-accent flex items-center justify-center flex-none">
-                  <Icon name="FileText" size={16} />
+        <div className="composer-box px-4 pt-3 pb-2">
+          <div id="composer-attachments" aria-live="polite" className="max-h-[26dvh] overflow-y-auto">
+            {attachments.map(({ name, progress, error }) => (
+              <div key={name} className={`flex gap-3 items-center rounded-xl border p-2.5 mb-3 ${error ? "bg-red-50 border-red-200" : "bg-panel border-line"}`}>
+                <span className="shrink-0 rounded-lg bg-wash text-accent text-xs font-semibold p-2">
+                  {name.toLowerCase().endsWith(".pdf") ? "PDF" : "MD"}
+                </span>
+                <div className="min-w-0 flex-1 text-xs">
+                  <div className="font-semibold text-sm text-ink truncate" title={name}>{name}</div>
+                  {error ? (
+                    <>
+                      <div className="text-red-800 break-words">{error}</div>
+                      <button type="button" disabled={busy || uploading} onClick={() => choose(name)}
+                        className="text-accent font-semibold py-1">Replace file</button>
+                    </>
+                  ) : progress === undefined ? (
+                    <span className="text-emerald-700">✓ Ready to ask</span>
+                  ) : (
+                    <>
+                      <span className="text-accent">{progress === 100 ? "Indexing…" : `Uploading… ${progress}%`}</span>
+                      <progress aria-label="Batch upload" className="block w-full h-1.5 accent-accent mt-1"
+                        max={100} value={progress === 100 ? undefined : progress} />
+                    </>
+                  )}
                 </div>
-                <div className="min-w-0">
-                  <div className="text-[12px] font-semibold text-ink truncate">{file}</div>
-                  <div className="text-[10.5px] text-muted">File</div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onRemoveAttachment(file)}
-                  aria-label={`Dismiss ${file}`}
-                  className="absolute top-1 right-1 w-4 h-4 rounded-full bg-ink text-white flex items-center justify-center text-[9px] leading-none hover:bg-black"
-                >
-                  ×
-                </button>
+                <button type="button" aria-label={`Dismiss ${name}`} onClick={() => onRemoveAttachment(name)}
+                  title="Remove from this message only" className="size-9 rounded-full hover:bg-wash text-xl text-muted">×</button>
               </div>
             ))}
           </div>
-        )}
-
-        <div className="composer-box px-4 pt-3 pb-2">
           <textarea
             ref={inputRef}
             aria-label="Ask about your documents"
@@ -101,16 +114,15 @@ export default function Composer({
             className="w-full resize-none bg-transparent outline-none text-base min-h-10 leading-[1.6] pb-2.5 placeholder:text-muted max-h-[160px]"
           />
           <div className="flex items-center gap-2">
-            <div ref={menuRef} className="relative">
+            <div className="flex items-center">
               <button
                 type="button"
-                onClick={() => setFileMenuOpen((open) => !open)}
-                aria-expanded={fileMenuOpen}
-                aria-haspopup="menu"
+                onClick={() => choose()}
+                disabled={busy || uploading}
                 aria-label="Add files"
                 className="h-10 px-2 rounded-xl text-muted text-sm flex items-center gap-2 hover:bg-wash hover:text-accent transition"
               >
-                <Icon name="Paperclip" /> {uploading ? "Uploading…" : "Add files"}
+                <Icon name="Paperclip" /> Add files
               </button>
               <input
                 id="document-picker"
@@ -122,31 +134,24 @@ export default function Composer({
                 disabled={busy || uploading}
                 onChange={(event) => {
                   const files = Array.from(event.target.files ?? []);
-                  if (files.length) void onUpload(files);
+                  if (files.length) void onUpload(files, replacement.current);
                   event.currentTarget.value = "";
-                  setFileMenuOpen(false);
+                  replacement.current = undefined;
                 }}
               />
-              {fileMenuOpen && (
-                <div className="absolute bottom-[calc(100%+8px)] left-0 w-[250px] max-w-[72vw] bg-white border border-line rounded-[11px] shadow-lg p-1.5 z-20" role="menu">
-                  <label htmlFor="document-picker" className="flex items-center gap-2 px-2.5 py-2 rounded-[7px] text-[14px] text-muted cursor-pointer hover:bg-panel hover:text-ink">
-                    <Icon name="FileText" /> Import Markdown or PDF
-                  </label>
-                  <div className="px-2.5 pt-1.5 pb-0.5 text-[12px] text-muted">PDF requires hosted PDF intake to be enabled.</div>
-                </div>
-              )}
+              <span className="text-xs text-muted">PDF · MD</span>
             </div>
             <button
               type={stopMode ? "button" : "submit"}
+              disabled={!stopMode && blocked}
               onClick={stopMode ? onStop : undefined}
               aria-label={stopMode ? "Stop response" : "Send message"}
-              className="ml-auto size-9 rounded-full bg-accent text-white flex items-center justify-center hover:bg-accent-dark transition"
+              className="ml-auto disabled:opacity-40 size-9 rounded-full bg-accent text-white flex items-center justify-center hover:bg-accent-dark transition"
             >
               {stopMode ? <StopIcon /> : <Icon name="ArrowUp" size={20} />}
             </button>
           </div>
         </div>
-        {uploadMessage && <div className="feedback mt-2 text-center" role="status">{uploadMessage}</div>}
         <div id="composer-hint" className="text-center text-[12px] text-muted mt-2">Check citations against your notes. Nadir cannot observe live system state.</div>
       </form>
     </div>

@@ -8,7 +8,7 @@ import type { Session, Turn } from "../../lib/api-contract";
 import { useTurnStream } from "../../hooks/useTurnStream";
 import AdministrationPanel from "../administration/AdministrationPanel";
 import { cancelTurn, startTurn } from "../chat/api";
-import Composer from "../chat/Composer";
+import Composer, { type Attachment } from "../chat/Composer";
 import TurnCard from "../chat/TurnCard";
 import { ingestDocuments } from "../documents/api";
 import DocumentPanel from "../documents/DocumentPanel";
@@ -45,9 +45,9 @@ export default function WorkspacePage({ google = false }: { google?: boolean }) 
   const [deleteAllBusy, setDeleteAllBusy] = useState(false);
   const [deleteAllError, setDeleteAllError] = useState("");
   const picker = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState(false);
-  const [documentMessage, setDocumentMessage] = useState<string | null>(null);
-  const [attachedFiles, setAttachedFiles] = useState<string[]>([]);
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const uploading = attachments.some((item) => item.progress !== undefined);
+  const blocked = uploading || attachments.some((item) => item.error);
   const [documentRevision, setDocumentRevision] = useState(0);
   const readerRef = useRef<HTMLDivElement | null>(null);
 
@@ -136,6 +136,7 @@ export default function WorkspacePage({ google = false }: { google?: boolean }) 
     try {
       const detail = await getSession(id);
       setActiveSessionID(id);
+      setAttachments([]);
       setTurns(detail.turns.map(withSequence));
       setEditSequence(null);
       setEditQuery("");
@@ -153,7 +154,7 @@ export default function WorkspacePage({ google = false }: { google?: boolean }) 
     setQuery("");
     setEditQuery("");
     setEditSequence(null);
-    setAttachedFiles([]);
+    setAttachments([]);
     setError(null);
     setSidebarOpen(false);
     window.history.pushState({}, "", "/");
@@ -175,11 +176,11 @@ export default function WorkspacePage({ google = false }: { google?: boolean }) 
 
   const submit = useCallback(async (requestedQuery = query, requestedEditSequence: number | null = editSequence) => {
     const text = requestedQuery.trim();
-    if (!text || busy) return;
+    if (!text || busy || blocked) return;
 
     const editing = requestedEditSequence !== null;
     const originalTurn = editing ? turns[requestedEditSequence] : undefined;
-    const files = editing ? (originalTurn?.attached_files ?? []) : attachedFiles;
+    const files = editing ? (originalTurn?.attached_files ?? []) : attachments.map((item) => item.name);
     setBusy(true);
     setError(null);
     if (editing) setTurns((current) => current.slice(0, requestedEditSequence));
@@ -214,7 +215,7 @@ export default function WorkspacePage({ google = false }: { google?: boolean }) 
         setActiveSessionID(nextSessionID);
         window.history.pushState({}, "", `/sessions/${encodeURIComponent(nextSessionID)}`);
       }
-      if (!editing) setAttachedFiles([]);
+      if (!editing) setAttachments([]);
       setPendingTurn(null);
       setTurns((current) => [...current, withSequence(turn, current.length)]);
       if (turn.streaming) {
@@ -228,21 +229,35 @@ export default function WorkspacePage({ google = false }: { google?: boolean }) 
       setBusy(false);
       setError(messageFrom(cause, "Could not start turn"));
     }
-  }, [activeSessionID, attachedFiles, busy, editSequence, query, refreshSessions, startStream, turns]);
+  }, [activeSessionID, attachments, blocked, busy, editSequence, query, refreshSessions, startStream, turns]);
 
-  const upload = useCallback(async (files: File[]) => {
-    setUploading(true);
-    setDocumentMessage(null);
+  const upload = useCallback(async (files: File[], replace?: string) => {
+    const batch = Symbol();
+    const pending = [...new Set(files.map((file) => file.name))].map((name) => ({ name, batch, progress: 0 }));
+    setAttachments((current) => [
+      ...current.filter((item) => item.name !== replace && !pending.some((file) => file.name === item.name)),
+      ...pending,
+    ]);
+    // Ignore late progress or results for dismissed files and previous conversations.
+    const update = (change: (item: Attachment) => Attachment) =>
+      setAttachments((current) => current.map((item) => item.batch === batch ? change(item) : item));
     try {
-      const response = await ingestDocuments(files);
-      const imported = response.names ?? (response.failed === 0 ? files.map((file) => file.name) : []);
-      setAttachedFiles((current) => [...new Set([...current, ...imported])]);
-      const failures = response.files?.filter((file) => file.status === "failed").map((file) => `${file.name}: ${file.error ?? "Import failed"}${file.published ? " (update is visible; cleanup needs a retry)" : ""}`) ?? [];
-      setDocumentMessage(`${response.processed} processed, ${response.skipped} unchanged, ${response.failed} failed.${failures.length ? ` ${failures.join(" ")}` : ""}`);
+      const response = await ingestDocuments(files, (progress) => update((item) => ({ ...item, progress })));
+      update(({ name }) => {
+        const result = response.files?.find((file) => file.name === name && file.status === "failed");
+        if (result?.status === "failed") {
+          const reason = result.error || "Import failed";
+          const error = reason.includes("PDF intake is disabled")
+            ? "PDF uploads are disabled. Choose a Markdown file (.md)."
+            : reason + (result.published ? " (update is visible; cleanup needs a retry)" : "");
+          return { name, error };
+        }
+        if (response.names?.includes(name) || response.failed === 0 || response.files?.some((file) => file.name === name)) return { name };
+        return { name, error: response.error || "Import failed" };
+      });
     } catch (cause) {
-      setDocumentMessage(messageFrom(cause, "Import failed"));
+      update(({ name }) => ({ name, error: messageFrom(cause, "Import failed") }));
     } finally {
-      setUploading(false);
       setDocumentRevision((value) => value + 1);
     }
   }, []);
@@ -364,22 +379,22 @@ export default function WorkspacePage({ google = false }: { google?: boolean }) 
 
         <Composer
           query={query}
-          attachedFiles={attachedFiles}
+          attachments={attachments}
           busy={busy}
           activeTurnID={activeTurnID}
           uploading={uploading}
-          uploadMessage={documentMessage}
+          blocked={blocked}
           onQueryChange={setQuery}
           onSubmit={() => void submit()}
           onStop={stop}
           picker={picker}
           onUpload={upload}
-          onRemoveAttachment={(name) => setAttachedFiles((current) => current.filter((file) => file !== name))}
+          onRemoveAttachment={(name) => setAttachments((current) => current.filter((item) => item.name !== name))}
         />
         {empty && (
           <div className="mx-auto mb-auto flex flex-wrap justify-center gap-1 px-4 max-w-3xl">
             {["What's the secant formula, and when do I use it instead of tangent?", "How does chunk overlap affect retrieval quality?"].map((prompt) => (
-              <button key={prompt} type="button" onClick={() => void submit(prompt, null)}
+              <button key={prompt} disabled={blocked} type="button" onClick={() => void submit(prompt, null)}
                 className="flex items-center gap-1.5 rounded-xl p-2 text-[13px] text-muted hover:bg-wash hover:text-accent">
                 <span className="text-accent"><Icon name="ArrowUpRight" size={16} /></span>{prompt}
               </button>

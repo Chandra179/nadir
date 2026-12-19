@@ -67,6 +67,13 @@ class ProductionCompose(unittest.TestCase):
                 self.assertEqual(app["environment"][key], value)
             self.assertIn("usage:/var/lib/nadir/usage", app["volumes"])
 
+    def test_pdf_with_credentials(self):
+        for override, expected in (({}, "true"), ({"PDF_ENABLED": "false"}, "false")):
+            result = self.render(self.required | {"LLAMA_CLOUD_API_KEY": "test-key"} | override)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            app = yaml.safe_load(result.stdout)["services"]["app"]
+            self.assertEqual(app["environment"]["PDF_ENABLED"], expected)
+
     def test_missing_production_setting(self):
         for key in self.required:
             with self.subTest(key=key):

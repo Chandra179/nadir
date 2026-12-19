@@ -157,3 +157,24 @@ test("runs the document, chat, edit-prune, and deletion workflows", async ({ pag
   await page.getByRole("button", { name: "Delete all", exact: true }).click();
   await expect(page.getByText("A chat")).not.toBeVisible();
 });
+
+test("keeps PDF errors and replacement inside the mobile composer", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  await installAPI(page);
+  const name = "e-commerce-order-and-inventory-reservation-system.pdf";
+  await page.route("**/api/v1/documents", (route) => json(route, {
+    failed: 1, processed: 0, skipped: 0,
+    files: [{ name, status: "failed", error: "PDF intake is disabled" }],
+  }), { times: 1 });
+  await page.goto("/");
+  const composer = page.locator(".composer-box");
+  await composer.locator("input").setInputFiles({ name, mimeType: "application/pdf", buffer: Buffer.from("pdf") });
+  await expect(composer.getByText(/PDF uploads are disabled/)).toBeInViewport();
+  await expect(composer.getByLabel("Send message")).toBeDisabled();
+  expect(await composer.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const picker = page.waitForEvent("filechooser");
+  await composer.getByText("Replace file").click();
+  await (await picker).setFiles({ name: "notes.md", mimeType: "text/markdown", buffer: Buffer.from("notes") });
+  await expect(composer.getByText(/Ready to ask/)).toBeVisible();
+  await expect(composer.getByText(name)).toHaveCount(0);
+});

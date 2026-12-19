@@ -71,6 +71,11 @@ nano "$HOME/.config/secrets/nadir.env"
 Before the first deploy or upgrade, configure [Google sign-in](../../README.md#private-workspaces-for-a-hosted-go-api).
 Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`,
 `SESSION_SECRET`, `AI_DAILY_BUDGET_MICRO_USD` and `AI_MAX_REQUEST_MICRO_USD`.
+The production launcher defaults `PDF_ENABLED` to `true` when
+`LLAMA_CLOUD_API_KEY` is present in `~/.config/secrets/nadir.env`.
+Uploaded PDFs then go to LlamaParse for conversion. Set `PDF_ENABLED=false`
+to disable this explicitly. Without the key, leave PDF intake disabled.
+
 Review the [budget calculation](../../README.md#production-ai-budgets).
 After deployment check that a signed-out request to `/api/v1/sessions` returns
 401 and sign in from the public HTTPS dashboard. Readiness alone skips login.

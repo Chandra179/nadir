@@ -17,6 +17,9 @@ secret = Path.home() / ".config/secrets/nadir.env"
 if secret.is_symlink() or not secret.is_file() or not secret.stat().st_size:
     sys.exit(f"Configure {secret} first.")
 configured = dotenv_values(secret, interpolate=False)
+# Enable hosted PDF conversion on the VPS only when credentials are available.
+if (configured.get("LLAMA_CLOUD_API_KEY") or "").strip() and not configured.get("PDF_ENABLED"):
+    os.environ.setdefault("PDF_ENABLED", "true")
 for file in files:
     settings = yaml.safe_load(file.read_text())["services"].get("app", {}).get("environment", {})
     for key, value in settings.items():

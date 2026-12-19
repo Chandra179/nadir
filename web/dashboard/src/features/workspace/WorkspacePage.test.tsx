@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import WorkspacePage from "./WorkspacePage";
@@ -52,22 +52,42 @@ describe("WorkspacePage", () => {
 
   it("shows a partial import failure and attaches only the successful file", async () => {
     const user = userEvent.setup();
-    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input).endsWith("/api/v1/documents") && init?.method === "POST") return Promise.resolve(jsonResponse({
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ enabled: true, sessions: [] })));
+    const xhr = {
+      upload: { onprogress: vi.fn<(event: ProgressEvent) => void>(), onload: () => {} },
+      open: vi.fn(), send: vi.fn(), onload: () => {}, status: 200,
+      responseText: JSON.stringify({
         processed: 1, skipped: 0, failed: 1, removed: 0, names: ["good.md"], files: [
           { name: "good.md", status: "processed" }, { name: "bad.pdf", status: "failed", error: "PDF intake is disabled" },
         ],
-      }));
-      return Promise.resolve(jsonResponse({ enabled: true, sessions: [] }));
-    }));
+      }),
+    };
+    vi.stubGlobal("XMLHttpRequest", class { constructor() { return xhr; } });
     const { container } = render(<WorkspacePage />);
     await user.click(screen.getByRole("button", { name: "Add files" }));
     await user.upload(container.querySelector('input[type="file"]') as HTMLInputElement, [
       new File(["note"], "good.md", { type: "text/markdown" }), new File(["pdf"], "bad.pdf", { type: "application/pdf" }),
     ]);
-    expect(await screen.findByText(/bad.pdf: PDF intake is disabled/)).toBeInTheDocument();
+    const send = screen.getByRole("button", { name: "Send message" });
+    expect(send).toBeDisabled();
+    expect(screen.getByText("bad.pdf").closest(".composer-box")).toBeTruthy();
+    act(() => xhr.upload.onprogress(new ProgressEvent("progress", { lengthComputable: true, loaded: 1, total: 2 })));
+    expect(screen.getAllByText("Uploading… 50%")).toHaveLength(2);
+    act(() => xhr.upload.onload());
+    expect(screen.getAllByText("Indexing…")).toHaveLength(2);
+    act(() => xhr.onload());
+    expect(await screen.findByText(/PDF uploads are disabled/)).toBeInTheDocument();
+    expect(screen.getByText(/Ready to ask/)).toBeInTheDocument();
+    expect(send).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Replace file" }));
+    await user.upload(container.querySelector('input[type="file"]') as HTMLInputElement, new File(["text"], "new.md"));
+    expect(screen.queryByText("bad.pdf")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Dismiss new.md" }));
+    xhr.responseText = JSON.stringify({ processed: 1, failed: 0, names: ["new.md"] });
+    await act(async () => xhr.onload());
+    expect(screen.queryByText("new.md")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Dismiss good.md" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Dismiss bad.pdf" })).not.toBeInTheDocument();
+    expect(send).toBeEnabled();
   });
 });
 
