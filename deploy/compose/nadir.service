@@ -1,0 +1,18 @@
+[Unit]
+Description=Nadir API and dashboard
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=%h/work/nadir
+ExecStartPre=/usr/bin/test -s %h/work/nadir/.env
+ExecStart=%h/work/nadir/deploy/compose/production up -d --no-build
+ExecStop=%h/work/nadir/deploy/compose/production down
+TimeoutStartSec=180
+TimeoutStopSec=90
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,13 @@
+services:
+  dashboard:
+    build:
+      context: ../../web/dashboard
+      dockerfile: Containerfile
+    ports:
+      - "127.0.0.1:3100:8080"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

@@ -1,0 +1,16 @@
+#!/bin/sh
+# Run from the production checkout as the rootless Podman user.
+set -eu
+cd "$(dirname "$0")/../.."
+[ "$PWD" = "$HOME/work/nadir" ] || { echo "Expected $HOME/work/nadir" >&2; exit 1; }
+[ "$(id -u)" != 0 ] || exit 1
+test -s .env || { echo "Configure $HOME/work/nadir/.env first." >&2; exit 1; }
+chmod 600 .env
+deploy/compose/production build dashboard
+deploy/compose/production build app
+install -Dm644 deploy/compose/nadir.service "$HOME/.config/systemd/user/nadir.service"
+systemctl --user daemon-reload
+systemctl --user enable nadir.service
+systemctl --user restart nadir.service
+curl -fsS --retry 10 --retry-delay 2 --retry-connrefused http://127.0.0.1:3100/ -o /dev/null
+curl -fsS --retry 15 --retry-delay 3 --retry-connrefused http://127.0.0.1:8100/api/v1/ready

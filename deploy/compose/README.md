@@ -1,7 +1,7 @@
 # Compose
 
-Compose runs one Go API container. Durable data lives in hosted Qdrant, and
-inference runs through the configured cloud endpoints. The dashboard runs
+The base Compose file runs one Go API container. Durable data lives in hosted Qdrant, and
+inference runs through the configured cloud endpoints. The development dashboard runs
 separately.
 
 From the repository root, copy `.env.example` to `.env` and fill in the hosted
@@ -12,7 +12,7 @@ Cloudflare credentials in the same file. Compose reads `.env` for
 interpolation when run from the repository root. Then run:
 
 ```sh
-podman compose -f deploy/compose/compose.yaml up -d --build
+podman compose -f "$PWD/deploy/compose/compose.yaml" up -d --build
 curl -fsS http://127.0.0.1:8100/api/v1/ready
 ```
 
@@ -33,7 +33,7 @@ add the sources overlay. The overlay passes the mounted directory to Nadir as
 `/app/source`. Trigger ingestion after the API becomes ready:
 
 ```sh
-podman compose -f deploy/compose/compose.yaml -f deploy/compose/compose.sources.yaml up -d --build
+podman compose -f "$PWD/deploy/compose/compose.yaml" -f "$PWD/deploy/compose/compose.sources.yaml" up -d --build
 curl -fsS -X POST http://127.0.0.1:8100/api/v1/documents
 ```
 
@@ -45,3 +45,45 @@ Use distinct `QDRANT_COLLECTION`, `SEMANTIC_CACHE_COLLECTION`, and
 `HISTORY_COLLECTION` names for a staging stack. Consult the
 [cutover steps](../../README.md#reindex-and-cut-over) before moving an
 existing index to the hosted embedding model.
+
+## Debian 13 production deployment
+
+The production overlay adds a Node 24 build and a non-root static file
+server for the React dashboard. The shared host proxy routes /api/* to
+127.0.0.1:8100 and everything else to 127.0.0.1:3100. Keep NADIR_PORT at
+8100 and leave HOST_DOCUMENTS_PATHS unset. Run one API replica. Use the
+[shared infrastructure setup](https://github.com/Chandra179/infra) for
+rootless Podman, lingering and the host Caddy configuration.
+
+Use the deployment account from ~/work/nadir. Create the private
+environment file once and fill in the credentials described above.
+
+```sh
+cd ~/work/nadir
+test -e .env || install -m 600 .env.example .env
+nano .env
+```
+
+Build the two images sequentially to limit peak memory, then register
+the user service. Use the same account for builds and systemd.
+
+```sh
+deploy/compose/install-service
+```
+
+The unit uses the local images at boot. Podman restarts exited containers.
+Check readiness after startup. A running unit alone does not guarantee the
+hosted dependencies are reachable.
+
+```sh
+deploy/compose/production ps
+curl -fsS http://127.0.0.1:3100/
+curl -fsS http://127.0.0.1:8100/api/v1/ready
+journalctl --user -u nadir.service -n 30
+```
+
+For updates, pull with `git pull --ff-only` and rerun `deploy/compose/install-service`.
+Run `systemctl --user restart nadir.service` after .env changes. This interrupts
+active chats. To stop the stack and disable startup, run
+`systemctl --user disable --now nadir.service`. Keep .env private and avoid
+sharing Compose config output, which contains interpolated credentials.
