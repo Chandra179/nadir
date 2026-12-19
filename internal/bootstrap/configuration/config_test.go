@@ -12,10 +12,14 @@ import (
 // the decoder rejects (e.g. a bare 0 where yaml.v3 expects a duration string like 0s)
 // breaks the build's tests instead of server startup.
 func TestLoadShippedYAML(t *testing.T) {
+	t.Setenv("CHAT_ADAPTIVE", "")
 	t.Setenv("QDRANT_URL", "https://qdrant.example")
 	cfg, err := Load("config.yaml")
 	if err != nil {
 		t.Fatalf("Load(config.yaml): %v", err)
+	}
+	if cfg.Chat.Adaptive {
+		t.Fatal("adaptive routing should be opt-in")
 	}
 	if cfg.HTTP.WriteTimeout != 0 {
 		t.Fatalf("HTTP.WriteTimeout = %v, want 0 (disabled)", cfg.HTTP.WriteTimeout)
@@ -52,6 +56,7 @@ func TestLoadShippedYAML(t *testing.T) {
 }
 
 func TestApplyEnvOverrides(t *testing.T) {
+	t.Setenv("CHAT_ADAPTIVE", "true")
 	t.Setenv("QDRANT_URL", "https://qdrant.example")
 	t.Setenv("EMBEDDER_MODEL", "@cf/test/embed")
 	t.Setenv("EMBEDDER_DIMENSIONS", "768")
@@ -85,6 +90,9 @@ func TestApplyEnvOverrides(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if !cfg.Chat.Adaptive {
+		t.Fatal("adaptive override ignored")
+	}
 	if cfg.Qdrant.URL != "https://qdrant.example" {
 		t.Fatalf("Qdrant.Addr = %q, want https://qdrant.example", cfg.Qdrant.URL)
 	}

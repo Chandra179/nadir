@@ -11,6 +11,7 @@ import (
 
 // TurnResponse is the public JSON representation of a live or persisted turn.
 type TurnResponse struct {
+	AnswerMode     string             `json:"answer_mode,omitempty"`
 	OperationID    string             `json:"operation_id,omitempty"`
 	Error          string             `json:"error,omitempty"`
 	Query          string             `json:"query"`
@@ -63,6 +64,7 @@ type CitationResponse struct {
 // FromChatTurn maps a live chat result to the public HTTP representation.
 func FromChatTurn(req chat.Request, turn chat.Turn) TurnResponse {
 	view := TurnResponse{
+		AnswerMode:     turn.AnswerMode,
 		OperationID:    turn.OperationID,
 		Error:          turn.Error,
 		Query:          req.Query,
@@ -92,6 +94,7 @@ func FromChatTurn(req chat.Request, turn chat.Turn) TurnResponse {
 // FromHistoryTurn maps a persisted turn to the same public HTTP representation.
 func FromHistoryTurn(t history.Turn) TurnResponse {
 	return TurnResponse{
+		AnswerMode:     t.AnswerMode,
 		OperationID:    "",
 		Error:          t.Error,
 		Query:          t.Query,

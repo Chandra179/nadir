@@ -51,6 +51,7 @@ type BudgetConfig struct {
 // ChatConfig tunes the chat use-case (ADR 0006): prompt assembly and the
 // streaming turn lifecycle.
 type ChatConfig struct {
+	Adaptive         bool          `yaml:"adaptive"`
 	MaxContextTokens int           `yaml:"max_context_tokens"` // token budget for retrieved chunks in the prompt (default 2800)
 	EventBuffer      int           `yaml:"event_buffer"`
 	MaxEventLogBytes int64         `yaml:"max_event_log_bytes"`
@@ -383,6 +384,9 @@ func (c *Config) applyEnv() error {
 		if err := c.envDuration(setting.dst, setting.env); err != nil {
 			return err
 		}
+	}
+	if err := c.envBool(&c.Chat.Adaptive, "CHAT_ADAPTIVE"); err != nil {
+		return err
 	}
 	if err := c.envBool(&c.Generator.Enabled, "GENERATOR_ENABLED"); err != nil {
 		return err

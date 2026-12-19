@@ -26,6 +26,7 @@ type Request struct {
 // when generation finishes. A capability decline can carry a final answer
 // immediately without starting a stream.
 type Turn struct {
+	AnswerMode     string
 	OperationID    string // structured correlation ID for this Chat start
 	ID             string // event-stream id; empty when nothing streams
 	SessionID      string
@@ -53,12 +54,14 @@ const (
 	EventError
 	EventDone
 	EventReplayGap
+	EventMetadata
 )
 
 // TurnEvent is one entry in a turn's event log. Seq is a per-turn cursor;
 // subscribers name the last event they saw and are replayed from there.
 type TurnEvent struct {
-	Seq  int64
-	Kind EventKind
-	Text string
+	Metadata *Turn
+	Seq      int64
+	Kind     EventKind
+	Text     string
 }

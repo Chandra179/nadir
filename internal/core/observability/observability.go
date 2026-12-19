@@ -73,6 +73,16 @@ func NewRecorder() *Recorder {
 
 // Record adds one operation outcome and duration to the bounded aggregate.
 func (r *Recorder) Record(operation, outcome string, duration time.Duration) {
+	r.add(operation, outcome, 1, duration)
+}
+
+// Add records a cumulative quantity such as tokens reported by a provider.
+func (r *Recorder) Add(operation, outcome string, n int) {
+	if n > 0 {
+		r.add(operation, outcome, uint64(n), 0)
+	}
+}
+func (r *Recorder) add(operation, outcome string, count uint64, duration time.Duration) {
 	if r == nil || operation == "" || outcome == "" {
 		return
 	}
@@ -89,7 +99,7 @@ func (r *Recorder) Record(operation, outcome string, duration time.Duration) {
 		}
 		r.mu.Unlock()
 	}
-	value.count.Add(1)
+	value.count.Add(count)
 	nanos := duration.Nanoseconds()
 	value.durationNanos.Add(nanos)
 	for {

@@ -213,7 +213,7 @@ func (s *dependencies) getCached(ctx context.Context, vector []float32, topK int
 }
 
 func isEmptyFilter(filter *Filter) bool {
-	return filter == nil || (filter.FilePath == "" && filter.Header == "" && filter.SourceSHA == "")
+	return filter == nil || (len(filter.AttachedFiles) == 0 && filter.FilePath == "" && filter.Header == "" && filter.SourceSHA == "")
 }
 
 func (s *dependencies) keywordSearch(ctx context.Context, keyword string, topK int, filter *Filter) ([]SearchCandidate, RerankTelemetry, error) {

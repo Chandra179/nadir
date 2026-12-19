@@ -240,3 +240,25 @@ func TestKeywordSearchRejectsEmptyKeywordWithoutRoundTrip(t *testing.T) {
 		t.Fatalf("blank keyword searched: results=%v err=%v request=%+v", results, err, points.request)
 	}
 }
+
+type availabilityPoints struct {
+	qdrant.PointsClient
+	request *qdrant.ScrollPoints
+}
+
+func (p *availabilityPoints) Scroll(_ context.Context, req *qdrant.ScrollPoints, _ ...grpc.CallOption) (*qdrant.ScrollResponse, error) {
+	p.request = req
+	return &qdrant.ScrollResponse{Result: []*qdrant.RetrievedPoint{{}}}, nil
+}
+func TestWorkspaceAvailability(t *testing.T) {
+	p := &availabilityPoints{}
+	s := &dependencies{points: p, activeAlias: "workspace_A"}
+	has, err := s.HasDocuments(t.Context())
+	if err != nil || !has || p.request.CollectionName != "workspace_A" || p.request.GetLimit() != 1 || len(p.request.Filter.MustNot) != 1 || p.request.WithVectors.GetEnable() || p.request.WithPayload.GetEnable() {
+		t.Fatalf("%v %+v", err, p.request)
+	}
+	conds := buildFilterConditions(&search.Filter{FilePath: "policy.md", AttachedFiles: []string{"policy.md", "other.md"}})
+	if len(conds) != 2 || len(conds[0].GetField().GetMatch().GetKeywords().GetStrings()) != 2 {
+		t.Fatalf("attachment filter lost %+v", conds)
+	}
+}

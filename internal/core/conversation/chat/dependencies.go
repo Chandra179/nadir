@@ -22,7 +22,9 @@ const (
 // DependenciesConfig groups everything needed to construct the chat
 // service.
 type DependenciesConfig struct {
-	Searcher search.Retriever
+	Adaptive     bool
+	HasDocuments func(context.Context) (bool, error)
+	Searcher     search.Retriever
 	// Generator is optional: when nil, StartTurn ignores Request.Generate.
 	Generator generation.Generator
 	// History is optional: when nil, no sessions are minted and turns are
@@ -60,6 +62,8 @@ type DependenciesConfig struct {
 }
 
 type dependencies struct {
+	adaptive             bool
+	hasDocuments         func(context.Context) (bool, error)
 	searcher             search.Retriever
 	generator            generation.Generator
 	history              historyStore
@@ -106,6 +110,7 @@ func NewDependencies(cfg DependenciesConfig) *dependencies {
 	activeDone := make(chan struct{})
 	close(activeDone)
 	return &dependencies{
+		adaptive: cfg.Adaptive, hasDocuments: cfg.HasDocuments,
 		searcher:             cfg.Searcher,
 		generator:            cfg.Generator,
 		history:              cfg.History,

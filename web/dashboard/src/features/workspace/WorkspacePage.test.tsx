@@ -33,7 +33,7 @@ describe("WorkspacePage", () => {
     await user.click(screen.getByRole("button", { name: "Send message" }));
 
     expect(screen.getByText("What is the formula?")).toBeInTheDocument();
-    expect(screen.getByText("Retrieving relevant passages…")).toBeInTheDocument();
+    expect(screen.getByText("Thinking…")).toBeInTheDocument();
 
     resolveTurn(jsonResponse({
       query: "What is the formula?",
@@ -47,7 +47,7 @@ describe("WorkspacePage", () => {
       has_answer: false,
       streaming: false,
     }));
-    await waitFor(() => expect(screen.queryByText("Retrieving relevant passages…")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText("Thinking…")).not.toBeInTheDocument());
   });
 
   it("shows a partial import failure and attaches only the successful file", async () => {

@@ -21,7 +21,19 @@ const turn: Turn = {
 describe("TurnCard", () => {
   afterEach(() => cleanup());
 
-  it("shows retrieval progress while the turn request is pending", () => {
+  it("keeps general answers and upload requests free of search traces", async () => {
+    const pick = vi.fn();
+    const props = { ...turn, results: [], count: 0 };
+    const { rerender } = render(<TurnCard turn={{ ...props, answer_mode: "general" }} onEdit={vi.fn()} />);
+    expect(screen.getByText(/General AI/)).toBeVisible();
+    expect(screen.queryByText("Retrieval and generation details")).toBeNull();
+    rerender(<TurnCard turn={{ ...props, answer_mode: "upload" }} onEdit={vi.fn()} onAddFiles={pick} />);
+    await userEvent.click(screen.getByRole("button", { name: "Add files" }));
+    expect(pick).toHaveBeenCalledOnce();
+    expect(screen.queryByText("Search")).toBeNull();
+  });
+
+  it("shows neutral progress while the turn request is pending", () => {
     render(
       <TurnCard
         turn={{ ...turn, answer: undefined, has_answer: false, results: [], count: 0 }}
@@ -31,7 +43,7 @@ describe("TurnCard", () => {
     );
 
     expect(screen.getByText("What is the formula?")).toBeInTheDocument();
-    expect(screen.getByText("Retrieving relevant passages…")).toBeInTheDocument();
+    expect(screen.getByText("Thinking…")).toBeInTheDocument();
     expect(screen.queryByText("No matching chunks.")).not.toBeInTheDocument();
   });
 

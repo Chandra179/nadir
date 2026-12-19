@@ -142,6 +142,7 @@ generator:
   context_window_tokens: 4096 # local prompt budget, independent of the hosted model window
 
 chat:
+  adaptive: false # CHAT_ADAPTIVE enables native optional document search for generated turns
   # Chat use-case tuning: prompt assembly and the streaming turn lifecycle.
   max_context_tokens: 1600  # estimated token budget for retrieved chunks
   event_buffer: 4096

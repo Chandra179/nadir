@@ -44,6 +44,7 @@ export default function WorkspacePage({ google = false }: { google?: boolean }) 
   const [deleteAllOpen, setDeleteAllOpen] = useState(false);
   const [deleteAllBusy, setDeleteAllBusy] = useState(false);
   const [deleteAllError, setDeleteAllError] = useState("");
+  const picker = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [documentMessage, setDocumentMessage] = useState<string | null>(null);
   const [attachedFiles, setAttachedFiles] = useState<string[]>([]);
@@ -113,6 +114,9 @@ export default function WorkspacePage({ google = false }: { google?: boolean }) 
   }, []);
 
   const { activeTurnID, start: startStream, close: closeStream } = useTurnStream({
+    onMetadata: (id, metadata) => {
+      setTurns((current) => current.map((turn) => turn.turn_id === id ? { ...turn, ...metadata } : turn));
+    },
     onToken,
     onDone,
     onGenerationError,
@@ -345,6 +349,7 @@ export default function WorkspacePage({ google = false }: { google?: boolean }) 
                     sequence={index}
                     editing={editSequence === index}
                     editQuery={editQuery}
+                    onAddFiles={busy || uploading ? undefined : () => picker.current?.click()}
                     onEdit={() => editTurn(turn, index)}
                     onEditQueryChange={setEditQuery}
                     onEditSubmit={() => void submit(editQuery, index)}
@@ -367,6 +372,7 @@ export default function WorkspacePage({ google = false }: { google?: boolean }) 
           onQueryChange={setQuery}
           onSubmit={() => void submit()}
           onStop={stop}
+          picker={picker}
           onUpload={upload}
           onRemoveAttachment={(name) => setAttachedFiles((current) => current.filter((file) => file !== name))}
         />

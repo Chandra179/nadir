@@ -34,6 +34,7 @@ type Workspace struct {
 	Searcher         search.Retriever
 	Ingest           indexing.Ingest
 	Reset            func(context.Context) error
+	HasDocuments     func(context.Context) (bool, error)
 	DocumentVersions func(context.Context) (map[string]string, error)
 }
 
@@ -295,6 +296,7 @@ func (rt *Runtime) NewWorkspace(ctx context.Context, cfg *config.Config, log *sl
 
 	return &Workspace{
 		Searcher: searcher, Ingest: ingestService, Reset: ingestService.DeleteAll,
+		HasDocuments:     store.HasDocuments,
 		DocumentVersions: store.GetAllFileSHAs,
 	}, nil
 }

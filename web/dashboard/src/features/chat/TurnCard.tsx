@@ -13,6 +13,7 @@ type Props = {
   onEditQueryChange?: (query: string) => void;
   onEditSubmit?: () => void;
   onCancelEdit?: () => void;
+  onAddFiles?: () => void;
   pending?: boolean;
 };
 
@@ -172,15 +173,7 @@ function ThinkTrace({ turn }: { turn: Turn }) {
 }
 
 function PendingTrace() {
-  return (
-    <div className="flex gap-2.5 py-1.5">
-      <span className="w-4 text-center text-muted flex-none animate-pulse"><Icon name="Search" size={16} /></span>
-      <div className="flex-1 min-w-0 text-[14px]">
-        <span className="font-semibold text-muted">Tool</span><span className="text-muted"> · </span>
-        <span className="text-muted animate-pulse">Retrieving relevant passages…</span>
-      </div>
-    </div>
-  );
+  return <p role="status" className="py-1.5 text-sm text-muted animate-pulse">Thinking…</p>;
 }
 
 function AnswerText({ text, citations, sourcePrefix, onCitation }: { text: string; citations: Citation[]; sourcePrefix: string; onCitation: (number: number) => void }) {
@@ -255,7 +248,7 @@ function LegacySources({ turn }: { turn: Turn }) {
   );
 }
 
-export default function TurnCard({ turn, sequence = turn.sequence ?? 0, editing = false, editQuery = turn.query, onEdit, onEditQueryChange = () => {}, onEditSubmit = () => {}, onCancelEdit = () => {}, pending = false }: Props) {
+export default function TurnCard({ onAddFiles, turn, sequence = turn.sequence ?? 0, editing = false, editQuery = turn.query, onEdit, onEditQueryChange = () => {}, onEditSubmit = () => {}, onCancelEdit = () => {}, pending = false }: Props) {
   const sourcePrefix = `answer-source-${useId().replaceAll(":", "")}`;
   const [selectedCitation, setSelectedCitation] = useState<number | null>(null);
   const citations = turn.citations ?? [];
@@ -272,10 +265,14 @@ export default function TurnCard({ turn, sequence = turn.sequence ?? 0, editing 
   }
 
   const hasAnswer = Boolean(turn.has_answer || turn.answer);
-  const noMatches = !hasAnswer && !turn.streaming && !turn.generate_error && !turn.results.length;
+  const noMatches = !turn.answer_mode && !hasAnswer && !turn.streaming && !turn.generate_error && !turn.results.length;
   const hasTrace = !turn.error && (hasAnswer || turn.stream_url || turn.generate_error);
   const showThinkTrace = hasTrace && (!turn.streaming || !hasAnswer || Boolean(turn.generate_error));
-  const trace = (
+  const searched = !turn.answer_mode || turn.answer_mode === "document" || turn.answer_mode === "no_match";
+  const trace = !searched ? (
+    turn.generate_error ? <p role="alert" className="text-danger">{turn.generate_error}</p> :
+      turn.streaming && !hasAnswer ? <PendingTrace /> : null
+  ) : (
     <div className="flex flex-col gap-0.5 mb-3.5">
       <SearchTrace turn={turn} />
       {showThinkTrace && <ThinkTrace turn={turn} />}
@@ -316,6 +313,7 @@ export default function TurnCard({ turn, sequence = turn.sequence ?? 0, editing 
           {hasAnswer && !turn.generate_error ? (
             <div className="flex items-center gap-2 text-xs text-accent font-semibold mb-4">
               <NadirMark size={18} /> Nadir
+              {turn.answer_mode === "general" && <span className="font-normal text-muted">· General AI</span>}
               {citations.length > 0 && <span>· {citations.length} {citations.length === 1 ? "source" : "sources"}</span>}
             </div>
           ) : noMatches ? (
@@ -334,7 +332,13 @@ export default function TurnCard({ turn, sequence = turn.sequence ?? 0, editing 
               <div className="nadir-msg-actions flex items-center gap-0.5 mt-1.5 -ml-1.5"><CopyButton text={turn.answer ?? ""} /></div>
               <EvidenceSources citations={citations} sourcePrefix={sourcePrefix} selected={selectedCitation} onSelect={setSelectedCitation} />
               <LegacySources turn={turn} />
-              {!turn.generate_error && (
+              {turn.answer_mode === "upload" && !turn.streaming && (
+                <button type="button" disabled={!onAddFiles} onClick={onAddFiles}
+                  className="mt-2 inline-flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm hover:bg-wash disabled:opacity-50">
+                  <Icon name="Paperclip" /> Add files
+                </button>
+              )}
+              {searched && !turn.generate_error && (
                 <details className="mt-3 text-sm text-muted">
                   <summary className="cursor-pointer hover:text-accent">Retrieval and generation details</summary>
                   {trace}

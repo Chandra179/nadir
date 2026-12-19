@@ -366,6 +366,9 @@ func buildFilterConditions(f *search.Filter) []*qdrant.Condition {
 		return nil
 	}
 	var conds []*qdrant.Condition
+	if len(f.AttachedFiles) > 0 {
+		conds = append(conds, qdrant.NewMatchKeywords("file_path", f.AttachedFiles...))
+	}
 	if f.FilePath != "" {
 		conds = append(conds, &qdrant.Condition{
 			ConditionOneOf: &qdrant.Condition_Field{
@@ -702,4 +705,16 @@ func tokenize(text string) []string {
 	return strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 	})
+}
+
+// HasDocuments checks this workspace's active index without collecting file hashes.
+func (s *dependencies) HasDocuments(ctx context.Context) (bool, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	limit := uint32(1)
+	resp, err := s.points.Scroll(ctx, &qdrant.ScrollPoints{CollectionName: s.activeAlias, Filter: toQdrantFilter(nil), Limit: &limit, WithPayload: qdrant.NewWithPayload(false), WithVectors: qdrant.NewWithVectors(false)})
+	if err != nil {
+		return false, err
+	}
+	return len(resp.Result) > 0, nil
 }

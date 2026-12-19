@@ -24,7 +24,7 @@ def arguments(parser):
                         help="start the local UI through python -m benchmark")
     parser.add_argument("--output-dir", include_in_web_ui=False,
                         help="new report directory for python -m benchmark")
-    parser.add_argument("--workload", choices=["retrieval", "chat", "upload", "mixed", "cache", "followup"], default="retrieval")
+    parser.add_argument("--workload", choices=["general", "empty", "retrieval", "chat", "upload", "mixed", "cache", "followup"], default="retrieval")
     parser.add_argument("--query", default="", help="question for the indexed corpus")
     parser.add_argument("--follow-up", default="", help="follow-up question after the seed query")
     parser.add_argument("--upload-file", default="", help="file to index with a unique filename each iteration")
@@ -81,6 +81,8 @@ def prepare(environment, **kwargs):
             raise BenchmarkError("API readiness did not confirm ready=true")
         run["provenance"].update({"corpus_before": snapshot(config.host, "/api/v1/documents", config.timeout),
                                   "metrics_before": snapshot(config.host, "/debug/metrics", config.timeout)})
+        if config.workload == "empty" and run["provenance"]["corpus_before"].get("count") != 0:
+            raise BenchmarkError("empty workload requires an empty index")
         if config.workload == "upload":
             run["inputs"]["upload"] = {"path": str(config.upload_file), "bytes": config.upload_file.stat().st_size,
                                        "sha256": hashlib.sha256(config.upload_file.read_bytes()).hexdigest()}
@@ -189,7 +191,9 @@ class NadirUser(HttpUser):
                 elif name == "followup":
                     measured = self.api.followup()
                 else:
-                    _, measured = self.api.turn(config.query, generate=name == "chat", label=name)
+                    result, measured = self.api.turn(config.query, generate=name in {"chat", "general", "empty"}, label=name)
+                    if name in {"general", "empty"} and result.get("answer_mode") in {"document", "no_match"}:
+                        raise BenchmarkError("unexpected document search")
                 error = None
         except Exception as caught:
             error = caught

@@ -148,6 +148,7 @@ func newWorkspace(ctx context.Context, cfg *config.Config, graph *runtime.Runtim
 		return workspace{}, fmt.Errorf("workspace storage: %w", err)
 	}
 	chatConfig := chat.DependenciesConfig{
+		Adaptive: cfg.Chat.Adaptive, HasDocuments: storage.HasDocuments,
 		Searcher:             storage.Searcher,
 		Generator:            gen,
 		Rewriter:             rewriter,

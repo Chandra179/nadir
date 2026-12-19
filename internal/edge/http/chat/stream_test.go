@@ -47,8 +47,9 @@ func turnTestServer(t *testing.T, chat domainchat.Chat) http.Handler {
 
 func TestStreamTurnAdaptsEventsToSSE(t *testing.T) {
 	fc := &mocks.MockChat{}
-	events := make(chan domainchat.TurnEvent, 4)
+	events := make(chan domainchat.TurnEvent, 5)
 	for _, ev := range []domainchat.TurnEvent{
+		{Kind: domainchat.EventMetadata, Metadata: &domainchat.Turn{AnswerMode: "document", Chunks: []search.Chunk{{Text: "source text"}}}},
 		{Seq: 1, Kind: domainchat.EventToken, Text: "Hello <world>."},
 		{Seq: 2, Kind: domainchat.EventToken, Text: "Second\nline"},
 		{Seq: 3, Kind: domainchat.EventError, Text: "boom"},
@@ -65,7 +66,7 @@ func TestStreamTurnAdaptsEventsToSSE(t *testing.T) {
 	if w.Header().Get("Content-Type") != "text/event-stream" {
 		t.Fatalf("expected text/event-stream, got %q", w.Header().Get("Content-Type"))
 	}
-	if !strings.Contains(body, "id: 1\nevent: token\ndata: Hello <world>.\n\n") ||
+	if !strings.Contains(body, "event: metadata") || !strings.Contains(body, `"answer_mode":"document"`) || !strings.Contains(body, "source text") || !strings.Contains(body, "id: 1\nevent: token\ndata: Hello <world>.\n\n") ||
 		!strings.Contains(body, "data: Second\ndata: line\n\n") ||
 		!strings.Contains(body, "event: generror") || !strings.Contains(body, "event: done") {
 		t.Fatalf("unexpected SSE response:\n%s", body)

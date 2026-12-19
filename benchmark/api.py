@@ -7,6 +7,7 @@ Scheduling, HTTP statistics and percentile calculation belong to Locust.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 import mimetypes
 from pathlib import Path
 import time
@@ -36,7 +37,7 @@ class Config:
         url = urlsplit(self.host)
         if url.scheme not in {"http", "https"} or not url.netloc or url.query or url.fragment:
             raise BenchmarkError("--host must be an explicit HTTP(S) API URL")
-        if self.workload not in {"retrieval", "chat", "upload", "mixed", "cache", "followup"}:
+        if self.workload not in {"general", "empty", "retrieval", "chat", "upload", "mixed", "cache", "followup"}:
             raise BenchmarkError("unknown workload")
         if self.top_k < 1 or not 0 < self.timeout < float("inf"):
             raise BenchmarkError("--top-k and --timeout must be positive and finite")
@@ -55,7 +56,7 @@ class Measurement:
     delivery: str = "none"
 
 
-def consume_stream(lines: Iterable[bytes], started: float) -> Measurement:
+def consume_stream(lines: Iterable[bytes], started: float, result: dict | None = None) -> Measurement:
     """Parse raw SSE data and require a successful terminal event."""
     measured = Measurement(delivery="stream")
     event = ""
@@ -63,7 +64,12 @@ def consume_stream(lines: Iterable[bytes], started: float) -> Measurement:
 
     def consume() -> bool:
         text = "\n".join(payload)
-        if event == "token":
+        if event == "metadata" and result is not None:
+            metadata = json.loads(text)
+            for key in ("rewritten_query", "answer_mode", "count", "from_cache"):
+                if key in metadata:
+                    result[key] = metadata[key]
+        elif event == "token":
             measured.response_bytes += len(text.encode("utf-8"))
             if measured.first_token_ms is None and text.strip():
                 measured.first_token_ms = (time.perf_counter() - started) * 1000
@@ -153,7 +159,7 @@ class ApiClient:
                 response.raise_for_status()
                 if response.status_code != 200:
                     raise BenchmarkError(f"unexpected stream HTTP {response.status_code}")
-                measured = consume_stream(response.iter_lines(chunk_size=1), started)
+                measured = consume_stream(response.iter_lines(chunk_size=1), started, result)
                 self.active_turns.discard(result["turn_id"])
             except (BenchmarkError, RequestException, ValueError, OSError) as error:
                 response.failure(error)
@@ -194,7 +200,7 @@ class ApiClient:
             raise BenchmarkError("follow-up requires enabled history")
         self.wait_saved(session, self.config.query)
         result, measured = self.turn(self.config.follow_up, generate=True, session_id=session, label="followup")
-        if not result.get("rewritten_query"):
+        if not result.get("rewritten_query") and result.get("answer_mode") != "document":
             raise BenchmarkError("follow-up rewriting was not observed")
         return measured
 

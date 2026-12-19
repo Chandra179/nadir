@@ -48,6 +48,7 @@ type Subject struct {
 
 // Turn is one question/answer exchange within a session.
 type Turn struct {
+	AnswerMode     string
 	ID             string
 	SessionID      string
 	Sequence       int

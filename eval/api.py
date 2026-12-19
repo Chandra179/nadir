@@ -1,6 +1,7 @@
 """Async public API collection, using HTTPX and httpx-sse framing."""
 
 import asyncio
+import json
 from urllib.parse import quote, urlsplit
 
 import httpx
@@ -53,15 +54,20 @@ class ApiClient:
             inventory = await self.request("GET", "/api/v1/documents")
         return {"host": self.host, "readiness": ready, "corpus_inventory": inventory}
 
-    async def turn(self, query, top_k):
+    async def turn(self, query, top_k, *, session_id="", allow_empty=False):
         async with asyncio.timeout(self.timeout):
             turn = await self.request("POST", "/api/v1/turns", json={
+                **({"session_id": session_id} if session_id else {}),
                 "query": query, "top_k": top_k, "generate": True, "skip_cache": True,
             })
+            if session_id and turn.get("session_id") != session_id:
+                raise CollectionError("session changed during follow-up")
             if turn.get("from_cache"):
                 raise CollectionError("API returned a cache hit despite skip_cache")
             url = turn.get("stream_url")
             if not url:
+                if allow_empty and turn.get("count") == 0 and not turn.get("has_answer"):
+                    return turn, ""
                 answer = turn.get("answer")
                 if not turn.get("has_answer") or not isinstance(answer, str) or not answer.strip():
                     raise CollectionError("generation returned neither a complete answer nor a stream")
@@ -75,7 +81,14 @@ class ApiClient:
                 if stream.response.status_code != 200:
                     raise CollectionError(f"stream HTTP {stream.response.status_code}")
                 async for event in stream.aiter_sse():
-                    if event.event == "token":
+                    if event.event == "metadata":
+                        metadata = json.loads(event.data)
+                        if metadata.get("from_cache"):
+                            raise CollectionError("unexpected adaptive cache hit")
+                        for key in ("answer_mode", "count", "results", "citations", "elapsed_ms", "rewritten_query"):
+                            if key in metadata:
+                                turn[key] = metadata[key]
+                    elif event.event == "token":
                         tokens.append(event.data)
                     elif event.event in {"generror", "resync"}:
                         raise CollectionError(f"stream {event.event}: {event.data}")

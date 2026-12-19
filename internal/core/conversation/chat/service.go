@@ -77,11 +77,19 @@ func (d *dependencies) StartTurn(ctx context.Context, req Request) Turn {
 	}
 	if req.Generate && d.generator != nil && requiresLiveObservation(req.Query) {
 		turn.Answer, turn.HasAnswer = liveStateUnavailable, true
+		if d.adaptive {
+			turn.AnswerMode = "clarify"
+		}
 		turn.ElapsedMS = time.Since(start).Milliseconds()
 		d.persistStart(ctx, req, turn, mutation, false)
 		return turn
 	}
 
+	if d.adaptive && req.Generate && d.generator != nil {
+		turn.AnswerMode = "pending"
+		turn, operationErr = d.startGeneration(ctx, req, turn, mutation)
+		return turn
+	}
 	retrievalQuery := req.Query
 	referenceContext := ""
 	// A minted first session has no prior turns; edited sessions have already
@@ -131,47 +139,16 @@ func (d *dependencies) StartTurn(ctx context.Context, req Request) Turn {
 		return turn
 	}
 
-	// Retrieval rewrites resolve references, but may reduce a question to
-	// keywords. Keep the original intent visible to the answer model.
-	if retrievalQuery != req.Query {
-		referenceContext += "\nSearch rewrite (reference resolution only): " + retrievalQuery
-	}
-	built := BuildPromptWithBudget(req.Query, turn.Chunks, PromptBudget{
-		MaxContextTokens:     d.maxContextTokens,
-		ContextWindowTokens:  d.contextWindowTokens,
-		ReservedOutputTokens: d.reservedOutputTokens,
-		ReferenceContext:     referenceContext,
-		ResolvedSubject:      subjectLabel(turn.Subject),
-	})
-	if built.Err != nil {
-		operationErr = built.Err
-		turn.GenerateError = "Question and conversation context exceed the answer budget. Shorten the question or start a new conversation."
+	operationErr = d.prepareGrounded(req, &turn, retrievalQuery, referenceContext)
+	if turn.HasAnswer || turn.GenerateError != "" {
 		d.persistStart(ctx, req, turn, mutation, false)
 		return turn
 	}
-	turn.Prompt = built.Prompt
-	turn.Citations = built.Context.Citations
-	if answer := AnswerExplicitComparison(req.Query, turn.Citations); answer != "" {
-		turn.Answer, turn.HasAnswer = answer, true
-		d.persistStart(ctx, req, turn, mutation, false)
-		return turn
-	}
-	if decline := missingLiteralAddress(req.Query, turn.Citations); decline != "" {
-		turn.Answer, turn.HasAnswer = decline, true
-		d.persistStart(ctx, req, turn, mutation, false)
-		return turn
-	}
-	if decline := missingScopedCondition(req.Query, turn.Subject, turn.Citations); decline != "" {
-		turn.Answer, turn.HasAnswer = decline, true
-		d.persistStart(ctx, req, turn, mutation, false)
-		return turn
-	}
-
 	turn, operationErr = d.startGeneration(ctx, req, turn, mutation)
 	return turn
 }
 
-// startGeneration owns everything after prompt assembly: it registers the
+// startGeneration owns optional routing and answer generation. It registers the
 // turn's event stream with the broker and spawns the supervisor that dials the
 // generator, drains the answer and persists the final turn. The returned error
 // is StartTurn's operation outcome; synchronous failures also fill
@@ -214,7 +191,15 @@ func (d *dependencies) startGeneration(ctx context.Context, req Request, turn Tu
 		// A provider may delay response headers until the first token, so this call
 		// blocks through model load and prompt evaluation. It runs here so the
 		// POST that started the turn can return its sources immediately.
-		events, dialErr := d.generator.Generate(genCtx, supervisorTurn.Prompt)
+		defer cancel()
+		var events <-chan generation.Event
+		var dialErr error
+		if d.adaptive {
+			events, dialErr = d.route(genCtx, stream, req, &supervisorTurn, generationStarted)
+		} else {
+			d.telemetry.Add("chat_completion", "grounded", 1)
+			events, dialErr = d.generator.Generate(genCtx, supervisorTurn.Prompt)
+		}
 		d.consumeGeneration(genCtx, stream, req, supervisorTurn, mutation, events, dialErr, generationStarted)
 	}(turn)
 	return turn, nil
@@ -336,10 +321,13 @@ func (d *dependencies) consumeGeneration(ctx context.Context, stream *turnStream
 	}()
 
 	var answer strings.Builder
+	answer.WriteString(turn.Answer)
 	citations := citationStream{query: turn.Query, citations: turn.Citations}
 	if dialErr != nil && ctx.Err() == nil {
 		operationErr = dialErr
-		turn.GenerateError = failureMessage("Answer generation", dialErr)
+		if turn.GenerateError == "" {
+			turn.GenerateError = failureMessage("Answer generation", dialErr)
+		}
 	}
 	// A failed dial returns no channel; ranging over nil would block forever.
 	if dialErr == nil {
@@ -357,6 +345,8 @@ func (d *dependencies) consumeGeneration(ctx context.Context, stream *turnStream
 					operationErr = errors.New("generation failed")
 				}
 				turn.GenerateError = failureMessage("Answer generation", operationErr)
+			case generation.EventUsage:
+				d.recordUsage(ev)
 			case generation.EventDone:
 			}
 		}
@@ -370,6 +360,9 @@ func (d *dependencies) consumeGeneration(ctx context.Context, stream *turnStream
 		observability.StageContext(ctx, d.log, "generation", "error", started, operationErr,
 			slog.Int("answer_bytes", answer.Len()))
 	} else {
+		if ctx.Err() != nil && turn.AnswerMode == "pending" {
+			turn.AnswerMode = "canceled"
+		}
 		turn.Answer = answer.String()
 		turn.HasAnswer = true
 		stream.publish(EventDone, "")
@@ -478,6 +471,7 @@ func (d *dependencies) persistTurn(ctx context.Context, req Request, turn Turn, 
 		return nil
 	}
 	ht := history.Turn{
+		AnswerMode:     turn.AnswerMode,
 		ID:             turn.ID,
 		Query:          req.Query,
 		RewrittenQuery: turn.RewrittenQuery,
@@ -594,4 +588,38 @@ func citationResults(citations []Citation) []history.Citation {
 		}
 	}
 	return out
+}
+
+func (d *dependencies) prepareGrounded(req Request, turn *Turn, retrievalQuery, referenceContext string) error {
+	// Retrieval rewrites resolve references, but may reduce a question to
+	// keywords. Keep the original intent visible to the answer model.
+	if retrievalQuery != req.Query {
+		referenceContext += "\nSearch rewrite (reference resolution only): " + retrievalQuery
+	}
+	built := BuildPromptWithBudget(req.Query, turn.Chunks, PromptBudget{
+		MaxContextTokens:     d.maxContextTokens,
+		ContextWindowTokens:  d.contextWindowTokens,
+		ReservedOutputTokens: d.reservedOutputTokens,
+		ReferenceContext:     referenceContext,
+		ResolvedSubject:      subjectLabel(turn.Subject),
+	})
+	if built.Err != nil {
+		turn.GenerateError = "Question and conversation context exceed the answer budget. Shorten the question or start a new conversation."
+		return built.Err
+	}
+	turn.Prompt = built.Prompt
+	turn.Citations = built.Context.Citations
+	if answer := AnswerExplicitComparison(req.Query, turn.Citations); answer != "" {
+		turn.Answer, turn.HasAnswer = answer, true
+		return nil
+	}
+	if decline := missingLiteralAddress(req.Query, turn.Citations); decline != "" {
+		turn.Answer, turn.HasAnswer = decline, true
+		return nil
+	}
+	if decline := missingScopedCondition(req.Query, turn.Subject, turn.Citations); decline != "" {
+		turn.Answer, turn.HasAnswer = decline, true
+		return nil
+	}
+	return nil
 }

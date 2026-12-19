@@ -11,6 +11,7 @@ type Props = {
   onQueryChange: (query: string) => void;
   onSubmit: () => void;
   onStop: () => void;
+  picker: React.RefObject<HTMLInputElement | null>;
   onUpload: (files: File[]) => Promise<void>;
   onRemoveAttachment: (name: string) => void;
 };
@@ -25,6 +26,7 @@ export default function Composer({
   onQueryChange,
   onSubmit,
   onStop,
+  picker,
   onUpload,
   onRemoveAttachment,
 }: Props) {
@@ -110,22 +112,24 @@ export default function Composer({
               >
                 <Icon name="Paperclip" /> {uploading ? "Uploading…" : "Add files"}
               </button>
+              <input
+                id="document-picker"
+                ref={picker}
+                type="file"
+                accept=".md,.pdf"
+                multiple
+                className="hidden"
+                disabled={busy || uploading}
+                onChange={(event) => {
+                  const files = Array.from(event.target.files ?? []);
+                  if (files.length) void onUpload(files);
+                  event.currentTarget.value = "";
+                  setFileMenuOpen(false);
+                }}
+              />
               {fileMenuOpen && (
                 <div className="absolute bottom-[calc(100%+8px)] left-0 w-[250px] max-w-[72vw] bg-white border border-line rounded-[11px] shadow-lg p-1.5 z-20" role="menu">
-                  <label className="flex items-center gap-2 px-2.5 py-2 rounded-[7px] text-[14px] text-muted cursor-pointer hover:bg-panel hover:text-ink">
-                    <input
-                      type="file"
-                      accept=".md,.pdf"
-                      multiple
-                      className="hidden"
-                      disabled={busy || uploading}
-                      onChange={(event) => {
-                        const files = Array.from(event.target.files ?? []);
-                        if (files.length) void onUpload(files);
-                        event.currentTarget.value = "";
-                        setFileMenuOpen(false);
-                      }}
-                    />
+                  <label htmlFor="document-picker" className="flex items-center gap-2 px-2.5 py-2 rounded-[7px] text-[14px] text-muted cursor-pointer hover:bg-panel hover:text-ink">
                     <Icon name="FileText" /> Import Markdown or PDF
                   </label>
                   <div className="px-2.5 pt-1.5 pb-0.5 text-[12px] text-muted">PDF requires hosted PDF intake to be enabled.</div>

@@ -61,3 +61,28 @@ func TestCancelFinishedTurnReturnsFalse(t *testing.T) {
 		t.Fatal("cancelGeneration returned true for a finished stream")
 	}
 }
+
+func TestSlowSubscriberCanResumeFullReplay(t *testing.T) {
+	stream := newTurnStream()
+	ch, cancel := stream.subscribe(0)
+	defer cancel()
+	for range 900 {
+		stream.publish(EventToken, "x")
+	}
+	stream.finish()
+	var cursor int64
+	for ev := range ch {
+		cursor = ev.Seq
+	}
+	resumed, stop := stream.subscribe(cursor)
+	defer stop()
+	for ev := range resumed {
+		if ev.Seq != cursor+1 || ev.Kind != EventToken {
+			t.Fatalf("gap after %d: %+v", cursor, ev)
+		}
+		cursor = ev.Seq
+	}
+	if cursor != 900 {
+		t.Fatal(cursor)
+	}
+}

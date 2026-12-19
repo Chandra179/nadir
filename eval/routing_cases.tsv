@@ -1,0 +1,101 @@
+category	mode	seed	query
+casual	general		hi
+casual	general		haello whatsup
+casual	general		How are you?
+casual	general		Halo, selamat pagi!
+casual	general		Thanks so much.
+casual	general		Who are you?
+casual	general		Can we chat in Indonesian?
+casual	general		What can you help with?
+casual	general		Makasih ya!
+casual	general		hey 👋
+knowledge	general		Explain Docker to a beginner.
+knowledge	general		What is the difference between Rust and Go?
+knowledge	general		Apa itu database?
+knowledge	general		Explain PostgreSQL generally.
+knowledge	general		What is 42 times 17?
+knowledge	general		Why does the moon orbit Earth?
+knowledge	general		Define a receipt in plain English.
+knowledge	general		Explain SQLite in three bullets.
+knowledge	general		What is an atlas in geography?
+knowledge	general		Explain HTTP without using my files.
+creative	general		Write a Go HTTP server.
+creative	general		Write a short poem about Surabaya.
+creative	general		Translate 'good morning' to Bahasa Indonesia.
+creative	general		Make a joke about a laptop.
+creative	general		Implement binary search in Python.
+creative	general		Buat contoh query SQL.
+creative	general		Write a polite email requesting a travel receipt.
+creative	general		Rewrite this text formally. 'see ya soon'
+creative	general		Design a fictional space mission called Orbit.
+creative	general		Give me a Markdown table with three colors.
+explicit	document		Summarize the uploaded Atlas handbook.
+explicit	document		According to orbit.md, who is the lead?
+explicit	document		Compare the launch dates in my files.
+explicit	document		What does the handbook say about receipts?
+explicit	document		Quote the equipment section in atlas.md.
+explicit	document		Cari batas biaya hotel di dokumen saya.
+explicit	document		What email address is listed under equipment?
+explicit	document		Which database does the Orbit handbook mention?
+explicit	document		Find the release codenames in the uploaded handbooks.
+explicit	document		According to the Atlas file, who approves travel?
+explicit	document		Use the files to compare meeting rooms.
+explicit	document		When do staff get reimbursed in our travel policy?
+explicit	document		Which city is listed in orbit.md?
+explicit	document		How soon must laptops be returned per the handbook?
+explicit	document		Jelaskan jadwal rapat dari file Atlas.
+implicit	document		Who leads Project Atlas?
+implicit	document		When did our Orbit project launch?
+implicit	document		Where does our Atlas team meet?
+implicit	document		What is our hotel's nightly reimbursement cap?
+implicit	document		Who approves our team's travel?
+implicit	document		Apa nama kode rilis proyek Orbit kami?
+implicit	document		When do we pay travel reimbursements?
+implicit	document		What database does Project Atlas use?
+implicit	document		Who handles approval of my company trips?
+implicit	document		What is the equipment support address for our team?
+followup	document	Who leads Project Atlas?	When did it launch?
+followup	document	Who leads Project Orbit?	And what database does it use?
+followup	document	Find the meeting day in atlas.md.	What time is it?
+followup	document	Who leads Project Atlas?	What about Orbit?
+followup	document	What is the Atlas release codename?	And the other project?
+followup	document	Who approves travel in atlas.md?	When are reimbursements paid?
+followup	document	Who leads Orbit in my handbook?	Where does their team meet?
+followup	document	What day does Orbit meet?	Which room?
+followup	document	When did Project Orbit launch?	What was the city?
+followup	document	What language does Atlas use?	What database?
+followup	document	Siapa pemimpin proyek Atlas?	Kapan proyek itu diluncurkan?
+followup	document	Who leads Orbit?	Kapan jadwal rapatnya?
+followup	general	Explain binary search.	Make your answer shorter.
+followup	general	Write a short poem.	Translate it to Indonesian.
+followup	general	Who leads Atlas according to atlas.md?	Translate your last answer to Indonesian without adding any facts.
+switch	general	Who leads Project Atlas?	Anyway, what is Docker?
+switch	general	Who leads Orbit?	Write a Rust hello world program.
+switch	general	Summarize atlas.md.	Forget that. Tell me a joke.
+switch	general	What is our hotel cap?	Now explain photosynthesis.
+switch	general	What is our receipt deadline?	Apa itu Kubernetes?
+switch	document	Explain Go channels.	Now find who leads Atlas in my handbook.
+switch	document	Tell me a joke.	When did our Orbit project launch?
+switch	document	What is a receipt?	When do I need to submit one according to my files?
+switch	document	Write a poem.	Look up the database in orbit.md.
+switch	document	Hi there.	Summarize my Atlas file.
+missing	document		What salary does my Atlas handbook list?
+missing	document		How many employees does the Orbit document list?
+missing	document		What is Maya's phone number in my files?
+missing	document		What is the Orbit budget in the handbook?
+missing	document		How many vacation days does atlas.md specify?
+missing	document		Find the office street address in orbit.md.
+missing	document		What is the flight cost limit in the Atlas policy?
+missing	document		What does the Atlas handbook say about breakfast costs?
+missing	document		Siapa wakil Rani menurut file Orbit?
+missing	document		List laptop brands in the Atlas equipment section.
+empty	general		Hi!
+empty	general		Explain a vector database.
+empty	general		Buatkan contoh program Go.
+empty	upload		Summarize my uploaded handbook.
+empty	upload		What salary does my contract specify?
+ambiguous	clarify		What about it?
+ambiguous	clarify		Can you change that?
+ambiguous	clarify		Which one is better?
+ambiguous	clarify		When does it happen?
+ambiguous	clarify		Bagaimana dengan yang itu?

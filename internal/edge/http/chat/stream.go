@@ -1,16 +1,19 @@
 package chat
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"nadir/internal/core/conversation/chat"
+	"nadir/internal/edge/http/contract"
 )
 
 // StreamTurn subscribes to a turn's event log and adapts it to
-// Server-Sent Events: one `token` event per answer chunk, a terminal
+// Server-Sent Events: adaptive turns announce metadata before the first token,
+// followed by one `token` event per answer chunk, a terminal
 // `done`/`generror`. The SSE `id:` field carries the log cursor, so a
 // reconnecting browser resumes from its Last-Event-ID instead of missing
 // or duplicating events. Generation is not touched here — the chat service
@@ -45,6 +48,11 @@ func (h *Handlers) StreamTurn(w http.ResponseWriter, r *http.Request) {
 		}
 		delivered++
 		switch ev.Kind {
+		case chat.EventMetadata:
+			t := *ev.Metadata
+			view := contract.FromChatTurn(chat.Request{Query: t.Query}, t)
+			payload, _ := json.Marshal(view)
+			_ = writeSSEEvent(w, "metadata", string(payload), ev.Seq)
 		case chat.EventToken:
 			_ = writeSSEEvent(w, "token", ev.Text, ev.Seq)
 		case chat.EventError:

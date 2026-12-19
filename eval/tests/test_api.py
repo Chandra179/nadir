@@ -41,6 +41,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
                 if mode == "timeout":
                     return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=DelayedStream())
                 messages = {
+                    "metadata": 'event: metadata\ndata: {"answer_mode":"document","count":1,"citations":[{"text":"source"}]}\n\nevent: token\ndata: ok\n\nevent: done\ndata: 1\n\n',
                     "stream": "event: token\ndata: café\ndata: 世界\n\nevent: done\ndata: ok\n\n",
                     "gap": "event: resync\ndata: missed\n\n",
                     "generation": "event: generror\ndata: failed\n\n",
@@ -50,6 +51,14 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
                 return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=messages.get(mode, ""))
             return httpx.Response(204)
         return ApiClient("http://nadir", timeout, transport=httpx.MockTransport(handle)), calls
+
+    async def test_adaptive_metadata(self):
+        api, _ = self.client("metadata")
+        turn, answer = await api.turn("question", 5)
+        self.assertEqual(answer, "ok")
+        self.assertEqual(turn["citations"][0]["text"], "source")
+        self.assertEqual(turn["answer_mode"], "document")
+        await api.close()
 
     async def test_immediate_provenance_and_owned_cleanup(self):
         api, calls = self.client()

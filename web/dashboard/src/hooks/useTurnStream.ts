@@ -3,6 +3,7 @@ import { streamURL } from "../lib/http";
 import type { Turn } from "../lib/api-contract";
 
 type Options = {
+  onMetadata?: (turnID: string, metadata: Partial<Turn>) => void;
   onToken: (turnID: string, text: string) => void;
   onDone: (turnID: string) => void;
   onGenerationError: (turnID: string, text: string) => void;
@@ -53,6 +54,17 @@ export function useTurnStream(options: Options) {
       if (sourceRef.current === source) sourceRef.current = null;
       setActiveTurnID(null);
     };
+    source.addEventListener("metadata", (event) => {
+      if (sourceRef.current !== source || !isNewEvent(event)) return;
+      try {
+        const { answer_mode, results, count, citations, rewritten_query, elapsed_ms, from_cache } =
+          JSON.parse((event as MessageEvent<string>).data) as Turn;
+        optionsRef.current.onMetadata?.(turnID, { answer_mode, results, count, citations, rewritten_query, elapsed_ms, from_cache });
+      } catch {
+        finish();
+        optionsRef.current.onResync();
+      }
+    });
     source.addEventListener("token", (event) => {
       if (isNewEvent(event)) optionsRef.current.onToken(turnID, (event as MessageEvent<string>).data);
     });

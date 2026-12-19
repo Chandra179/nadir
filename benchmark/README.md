@@ -51,13 +51,15 @@ make benchmark ARGS="--host http://127.0.0.1:8200 --workload upload --upload-fil
 | `--workload` | One workflow | Requirements |
 |---|---|---|
 | `retrieval` | Retrieval-only turn | Indexed documents matching the query |
+| `general` | General question in a populated workspace | Generator enabled |
+| `empty` | Generated response in an empty workspace | Generator enabled and zero indexed files |
 | `chat` | Generated answer, immediate or complete SSE stream | Generator enabled |
 | `mixed` | Alternating retrieval and chat per user, equal shares over each pair | Generator enabled |
 | `cache` | Seed query, then repeat until `from_cache` is observed | Semantic cache enabled; repeat deadline 5s or the workflow timeout, whichever is shorter |
 | `followup` | Seed retrieval turn, wait for saved history, then generated follow-up with observed rewriting | History, rewriter and generator enabled; history deadline 15s or the workflow timeout, whichever is shorter |
 | `upload` | Multipart upload and fresh indexing completion | Documents intake enabled; PDF inputs additionally need hosted PDF intake |
 
-Retrieval, chat, mixed and follow-up bypass semantic cache. Cache runs reuse it;
+Retrieval, chat, general, empty, mixed and follow-up bypass semantic cache. Cache runs reuse it;
 existing cache entries can make the seed a hit too. Follow-up history is polled
 before the second turn because persistence can lag the seed response.
 
@@ -101,16 +103,17 @@ directory. Existing directories are rejected to preserve earlier runs. Native
 | `WORKFLOW` | Full retrieval/chat/cache/follow-up/upload attempt, including required polling and all answer tokens; cleanup runs afterward. |
 | `TTFT` | Time from the generating POST until the first nonempty token, for successful streamed answers only. Immediate answers have no TTFT sample. |
 
-The POST returns once retrieval finishes, before the model produces anything:
-the answer model is dialed afterwards, so `POST turn/chat` is the retrieval and
-setup time and the first token arrives on the stream. `TTFT` therefore remains
-the user-visible wait for text, and `POST turn/chat` is the wait for sources.
+With default routing the POST includes retrieval and setup. With adaptive
+routing the POST can return before the model chooses a route. Sources then
+arrive via the SSE metadata event. In both modes `TTFT` measures the
+user-visible wait for text.
 
 `runs[].summary.server_operations` splits the server's work into stages. It is
 the difference between the `/debug/metrics` snapshots taken before and after
 the run: sample count, total and mean milliseconds per operation. The snapshot
-maxima are process-lifetime values. `chat_stream` includes the hosted generation
-request through its final event. Provider response and queue time contribute
+maxima are process-lifetime values. `chat_stream` measures stream consumption.
+For adaptive routing see `chat_route` and `chat_decision` for preceding work.
+For `chat_tokens` the count measures tokens, and duration fields are unused. Provider response and queue time contribute
 to the user-visible TTFT measurement.
 
 For throughput, use **`runs[].summary.completed_workflows_per_second` in `report.json`**: successful
@@ -162,3 +165,5 @@ tool. Retrieval/answer quality checks use the [Ragas evaluator](../eval/README.m
 manual usefulness review remains in [TODO](../TODO.md). Use the
 [host startup instructions](../README.md#run-it-linux-or-macos) or the
 [Compose guide](../deploy/compose/README.md) to start the API under test.
+
+See [adaptive chat evaluation](../docs/adaptive-chat.md) for the general and empty workloads, process sampling and paired routing tests.

@@ -137,6 +137,15 @@ class ApiTests(unittest.TestCase):
         self.stub = StubAPI()
         self.addCleanup(self.stub.close)
 
+    def test_adaptive_metadata_precedes_tokens(self):
+        result = {}
+        measured = consume_stream([
+            b'event: metadata', b'data: {"answer_mode":"document","rewritten_query":"policy"}', b'',
+            b'event: token', b'data: ok', b'', b'event: done', b'',
+        ], 0, result)
+        self.assertEqual(result["rewritten_query"], "policy")
+        self.assertEqual(measured.response_bytes, 2)
+
     def test_stream_framing_and_utf8(self):
         measured = consume_stream([b"id: 1", b"event: token", b"data: alpha", "data: café".encode(),
                                    b"", b"event: done", b"data: 1", b""], 0)

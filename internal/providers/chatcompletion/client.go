@@ -4,6 +4,7 @@ package chatcompletion
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
@@ -33,12 +34,14 @@ type message struct {
 }
 
 type request struct {
-	Model               string    `json:"model"`
-	Messages            []message `json:"messages"`
-	Stream              bool      `json:"stream"`
-	Temperature         float64   `json:"temperature"`
-	MaxCompletionTokens int       `json:"max_completion_tokens"`
-	ReasoningEffort     string    `json:"reasoning_effort,omitempty"`
+	Tools               json.RawMessage `json:"tools,omitempty"`
+	ToolChoice          string          `json:"tool_choice,omitempty"`
+	Model               string          `json:"model"`
+	Messages            []message       `json:"messages"`
+	Stream              bool            `json:"stream"`
+	Temperature         float64         `json:"temperature"`
+	MaxCompletionTokens int             `json:"max_completion_tokens"`
+	ReasoningEffort     string          `json:"reasoning_effort,omitempty"`
 }
 
 func (c *Client) start(ctx context.Context, messages []message, stream bool, temperature float64) (*http.Response, error) {

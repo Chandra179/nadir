@@ -30,6 +30,7 @@ type Filter = {
 };
 
 export type Turn = {
+  answer_mode?: "pending" | "canceled" | "general" | "upload" | "clarify" | "document" | "no_match";
   operation_id?: string;
   error?: string;
   query: string;

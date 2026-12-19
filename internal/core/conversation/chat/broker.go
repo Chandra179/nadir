@@ -106,19 +106,39 @@ func (s *turnStream) setCancel(cancel context.CancelFunc) {
 }
 
 func (s *turnStream) publish(kind EventKind, text string) {
+	s.publishEvent(TurnEvent{Kind: kind, Text: text})
+}
+
+// Account for the retained evidence snapshot in the replay budget.
+func (ev TurnEvent) size() int64 {
+	n := len(ev.Text) + 40
+	if t := ev.Metadata; t != nil {
+		n += len(t.RewrittenQuery) + len(t.Query)
+		for _, c := range t.Chunks {
+			n += len(c.Text) + len(c.WindowText) + len(c.Header) + len(c.FilePath) + 128
+		}
+		for _, c := range t.Citations {
+			n += len(c.Text) + len(c.Header) + len(c.FilePath) + 128
+		}
+	}
+	return int64(n)
+}
+
+func (s *turnStream) publishEvent(ev TurnEvent) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.finished {
 		return
 	}
 	s.seq++
-	ev := TurnEvent{Seq: s.seq, Kind: kind, Text: text}
+	ev.Seq = s.seq
 	s.log = append(s.log, ev)
-	s.logBytes += int64(len(text) + 32)
+	s.logBytes += ev.size()
 	// Keep the newest event even if one unusually large event exceeds the
 	// configured byte budget; never index an empty log while trimming.
 	for len(s.log) > 1 && (len(s.log) > s.eventBuffer || s.logBytes > s.maxEventLogBytes) {
-		s.logBytes -= int64(len(s.log[0].Text) + 32)
+		s.logBytes -= s.log[0].size()
+		s.log[0] = TurnEvent{}
 		s.log = s.log[1:]
 	}
 	for sub := range s.subs {
@@ -158,7 +178,14 @@ func (s *turnStream) subscribe(since int64) (<-chan TurnEvent, func()) {
 
 	// One extra slot is reserved for EventReplayGap when the cursor is older
 	// than the retained window.
-	sub := &subscriber{ch: make(chan TurnEvent, s.eventBuffer+1)}
+	// The full replay window lives in s.log. Size the subscriber for that
+	// backlog and one typical 512-token answer burst. A lagging client
+	// reconnects with Last-Event-ID instead of pinning a full second log.
+	capacity := len(s.log) + 1
+	if !s.finished {
+		capacity = min(s.eventBuffer+1, capacity+512)
+	}
+	sub := &subscriber{ch: make(chan TurnEvent, capacity)}
 	if len(s.log) > 0 && since > 0 && since < s.log[0].Seq-1 {
 		if s.logger != nil {
 			s.logger.Warn("replay cursor fell behind retained event log",

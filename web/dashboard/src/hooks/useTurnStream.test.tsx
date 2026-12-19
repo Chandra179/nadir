@@ -40,12 +40,14 @@ const turn: Turn = {
   streaming: true,
 };
 
-function Probe({ onToken, onDone, onDisconnected }: {
+function Probe({ onMetadata, onToken, onDone, onDisconnected }: {
+  onMetadata?: (id: string, data: Partial<Turn>) => void;
   onToken: (id: string, text: string) => void;
   onDone: (id: string) => void;
   onDisconnected: () => void;
 }) {
   const { activeTurnID, start } = useTurnStream({
+    onMetadata,
     onToken,
     onDone,
     onGenerationError: vi.fn(),
@@ -64,6 +66,16 @@ describe("useTurnStream", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("merges source metadata once before answer tokens", () => {
+    const onMetadata = vi.fn();
+    render(<Probe onMetadata={onMetadata} onToken={vi.fn()} onDone={vi.fn()} onDisconnected={vi.fn()} />);
+    const source = FakeEventSource.instances[0];
+    const data = JSON.stringify({ ...turn, answer_mode: "general" });
+    for (let i = 0; i < 2; i++) source.dispatchEvent(new MessageEvent("metadata", { data, lastEventId: "1" }));
+    expect(onMetadata).toHaveBeenCalledOnce();
+    expect(onMetadata).toHaveBeenCalledWith("turn-1", expect.objectContaining({ answer_mode: "general" }));
   });
 
   it("ignores duplicate cursors and completes the active turn", async () => {

@@ -4,9 +4,10 @@ import "strconv"
 
 // Filter limits document searches to indexed document fields.
 type Filter struct {
-	FilePath  string
-	Header    string
-	SourceSHA string
+	AttachedFiles []string // selected workspace paths, intersected with other filters
+	FilePath      string
+	Header        string
+	SourceSHA     string
 }
 
 // SearchCandidate is the Retrieval-owned candidate exchanged with the
