@@ -55,13 +55,18 @@ server for the React dashboard. The shared host proxy routes /api/* to
 [shared infrastructure setup](https://github.com/Chandra179/infra) for
 rootless Podman, lingering and the host Caddy configuration.
 
+On a shared VPS with existing project `.env` files, run
+`~/work/infra/scripts/migrate-secrets` after updating all three checkouts
+and before creating external files or restarting services.
+
 Use the deployment account from ~/work/nadir. Create the private
 environment file once and fill in the credentials described above.
 
 ```sh
 cd ~/work/nadir
-test -e .env || install -m 600 .env.example .env
-nano .env
+install -d -m 700 "$HOME/.config/secrets"
+test -e "$HOME/.config/secrets/nadir.env" || install -m 600 .env.example "$HOME/.config/secrets/nadir.env"
+nano "$HOME/.config/secrets/nadir.env"
 ```
 
 Build the two images sequentially to limit peak memory, then register
@@ -83,7 +88,7 @@ journalctl --user -u nadir.service -n 30
 ```
 
 For updates, pull with `git pull --ff-only` and rerun `deploy/compose/install-service`.
-Run `systemctl --user restart nadir.service` after .env changes. This interrupts
+Run `systemctl --user restart nadir.service` after changes to `~/.config/secrets/nadir.env`. This interrupts
 active chats. To stop the stack and disable startup, run
-`systemctl --user disable --now nadir.service`. Keep .env private and avoid
+`systemctl --user disable --now nadir.service`. Keep the credentials private and avoid
 sharing Compose config output, which contains interpolated credentials.

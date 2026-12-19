@@ -1,5 +1,29 @@
-#!/bin/sh
-set -eu
-cd "$(dirname "$0")/../.."
-exec podman-compose -p nadir -f "$PWD/deploy/compose/compose.yaml" \
-    -f "$PWD/deploy/compose/compose.production.yaml" "$@"
+#!/usr/bin/python3
+"""Run the production stack with Debian's podman-compose dependencies."""
+import os
+import sys
+from pathlib import Path
+
+import yaml
+from dotenv import dotenv_values
+
+here = Path(__file__).resolve().parent
+os.chdir(here.parent.parent)
+files = [here / "compose.yaml", here / "compose.production.yaml"]
+# In podman-compose 1.3 a missing self-reference such as KEY=${KEY:-}
+# can be passed literally. Let Compose read the actual values as usual.
+# Supply empty strings only for absent keys so :- and :? are evaluated.
+secret = Path.home() / ".config/secrets/nadir.env"
+if secret.is_symlink() or not secret.is_file() or not secret.stat().st_size:
+    sys.exit(f"Configure {secret} first.")
+configured = dotenv_values(secret, interpolate=False)
+for file in files:
+    settings = yaml.safe_load(file.read_text())["services"].get("app", {}).get("environment", {})
+    for key, value in settings.items():
+        if str(value).startswith("${" + key + ":") and configured.get(key) is None:
+            os.environ.setdefault(key, "")
+
+os.execvp("podman-compose", [
+    "podman-compose", "--env-file", str(secret), "-p", "nadir", "-f", str(files[0]), "-f", str(files[1]),
+    *sys.argv[1:],
+])

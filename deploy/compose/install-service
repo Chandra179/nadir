@@ -4,8 +4,9 @@ set -eu
 cd "$(dirname "$0")/../.."
 [ "$PWD" = "$HOME/work/nadir" ] || { echo "Expected $HOME/work/nadir" >&2; exit 1; }
 [ "$(id -u)" != 0 ] || exit 1
-test -s .env || { echo "Configure $HOME/work/nadir/.env first." >&2; exit 1; }
-chmod 600 .env
+secret="$HOME/.config/secrets/nadir.env"
+[ -s "$secret" ] && [ ! -L "$secret" ] || { echo "Configure $secret first." >&2; exit 1; }
+chmod 600 "$secret"
 deploy/compose/production build dashboard
 deploy/compose/production build app
 install -Dm644 deploy/compose/nadir.service "$HOME/.config/systemd/user/nadir.service"
