@@ -1,4 +1,4 @@
-import Icon from "../components/Icon";
+import NadirMark from "../components/NadirMark";
 import { useEffect, useState } from "react";
 import WorkspacePage from "../features/workspace/WorkspacePage";
 import { request, streamURL } from "../lib/http";
@@ -32,7 +32,7 @@ export default function App() {
   return (
     <main className="grid min-h-full place-items-center px-6 text-center">
       <section className="max-w-sm">
-        <h1 className="flex items-center justify-center gap-3 text-4xl font-bold tracking-tight"><span className="text-accent"><Icon name="Layers" size={40} /></span>Nadir</h1>
+        <h1 className="flex items-center justify-center gap-3 text-4xl font-bold tracking-tight"><NadirMark size={40} />Nadir</h1>
         {session === null ? (
           <p className="mt-4 text-sm" role="status">Opening your workspace…</p>
         ) : session === "failed" ? (

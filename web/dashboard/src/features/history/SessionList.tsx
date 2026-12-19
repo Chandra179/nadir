@@ -1,3 +1,4 @@
+import NadirMark from "../../components/NadirMark";
 import { useRef, useState } from "react";
 import Icon from "../../components/Icon";
 import type { Session } from "../../lib/api-contract";
@@ -27,7 +28,7 @@ export default function SessionList({
         <div className="flex items-center justify-between mb-3">
           {!collapsed && (
             <div className="flex items-center gap-2.5 pl-2.5 text-[18px] font-bold tracking-tight">
-              <span className="text-accent"><Icon name="Layers" size={21} /></span>Nadir
+              <NadirMark size={24} />Nadir
             </div>
           )}
           <button type="button" className="sidebar-action" aria-label={toggle} title={toggle} aria-expanded={!collapsed} onClick={onToggle}>

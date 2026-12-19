@@ -22,3 +22,9 @@ Use these names in components so that changes apply across chat, sign-in and set
 - Center the question box on a new chat. During conversation, keep the composer below the scrolling answers. Limit the reading column to 720 px.
 - Use the system sans stack with Inter when available. Reserve monospace for technical details. User messages use 15 px in right-aligned bubbles, answers use 16 px and secondary controls use 13–14 px.
 - Pair icon-only actions with accessible names and tooltips. Use the shared [Lucide icons](src/components/Icon.tsx) and retain [their license](src/components/LUCIDE-LICENSE).
+
+## Fold
+
+Use [the Fold SVG](public/nadir-fold.svg) for the browser tab and the shared
+NadirMark component for app branding. The white N folds into ice blue
+(`#E8F3FF`) on cobalt (`#3657E7`). Keep the square proportions and built-in padding.

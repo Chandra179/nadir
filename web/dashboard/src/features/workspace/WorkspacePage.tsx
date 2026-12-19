@@ -1,3 +1,4 @@
+import NadirMark from "../../components/NadirMark";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import Icon from "../../components/Icon";
@@ -331,7 +332,7 @@ export default function WorkspacePage({ google = false }: { google?: boolean }) 
             {error && <div className="feedback feedback-err mb-4" role="alert">{error}</div>}
             {empty ? (
               <div id="empty-state" className="text-center">
-                <span className="inline-block text-accent"><Icon name="Layers" size={46} /></span>
+                <div className="flex justify-center"><NadirMark size={48} /></div>
                 <h1 className="mt-4 mb-2 text-[clamp(32px,3.1vw,48px)] leading-tight tracking-tight font-bold">Ask your documents</h1>
                 <p className="text-muted">Ask a question about your indexed notes. Open a citation to check the source.</p>
               </div>

@@ -1,3 +1,4 @@
+import NadirMark from "../../components/NadirMark";
 import Icon from "../../components/Icon";
 import { useEffect, useId, useState } from "react";
 
@@ -314,7 +315,7 @@ export default function TurnCard({ turn, sequence = turn.sequence ?? 0, editing 
         <>
           {hasAnswer && !turn.generate_error ? (
             <div className="flex items-center gap-2 text-xs text-accent font-semibold mb-4">
-              <Icon name="Layers" /> Nadir
+              <NadirMark size={18} /> Nadir
               {citations.length > 0 && <span>· {citations.length} {citations.length === 1 ? "source" : "sources"}</span>}
             </div>
           ) : noMatches ? (
