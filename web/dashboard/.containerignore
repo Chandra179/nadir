@@ -4,6 +4,8 @@
 !tsconfig*.json
 !index.html
 !vite.config.ts
+!public
+!public/nadir-fold.svg
 !src
 !src/**
 !Caddyfile
