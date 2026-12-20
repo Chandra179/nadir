@@ -150,18 +150,33 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
+      - name: Check production deployment configuration
+        shell: bash
+        env:
+          TS_CLIENT_ID: ${{ secrets.TS_CLIENT_ID }}
+          TS_AUDIENCE: ${{ secrets.TS_AUDIENCE }}
+          VPS_TS_IP: ${{ secrets.VPS_TS_IP }}
+          VPS_HOST_KEY: ${{ secrets.VPS_HOST_KEY }}
+        run: |
+          set -eu
+          for key in TS_CLIENT_ID TS_AUDIENCE VPS_TS_IP VPS_HOST_KEY; do
+            if [[ -z "${!key}" ]]; then
+              echo "::error::Missing production secret $key"
+              exit 1
+            fi
+          done
       - name: Join the tailnet with GitHub OIDC
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4
         with:
-          oauth-client-id: ${{ vars.TS_CLIENT_ID }}
-          audience: ${{ vars.TS_AUDIENCE }}
+          oauth-client-id: ${{ secrets.TS_CLIENT_ID }}
+          audience: ${{ secrets.TS_AUDIENCE }}
           tags: tag:ci-nadir
           use-cache: 'false'
       - name: Activate the published revision and verify readiness
         shell: bash
         env:
-          HOST: ${{ vars.VPS_TS_IP }}
-          HOST_KEY: ${{ vars.VPS_HOST_KEY }}
+          HOST: ${{ secrets.VPS_TS_IP }}
+          HOST_KEY: ${{ secrets.VPS_HOST_KEY }}
           NADIR_SSH_KEY: ${{ secrets.NADIR_DEPLOY_KEY }}
         run: |
           set -euo pipefail
