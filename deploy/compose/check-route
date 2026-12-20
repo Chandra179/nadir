@@ -1,0 +1,11 @@
+#!/bin/sh
+# Verify the shared Caddy listener from the VPS without printing response bodies.
+set -eu
+for path in / /api/v1/health /api/v1/ready /api/v1/sessions; do
+    status=$(curl -q --noproxy '*' -sS --max-time 8 -o /dev/null -w '%{http_code}' \
+        -H 'Host: nadir.chan179.com' "http://127.0.0.1:8080$path")
+    echo "Nadir Caddy $path HTTP $status"
+    expected=200
+    if [ "$path" = /api/v1/sessions ]; then expected=401; fi
+    [ "$status" = "$expected" ] || exit 1
+done

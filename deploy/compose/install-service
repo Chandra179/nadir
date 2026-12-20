@@ -9,41 +9,48 @@ secret="$HOME/.config/secrets/nadir.env"
 chmod 600 "$secret"
 revision=$(git rev-parse --verify HEAD)
 auth="$HOME/.config/containers/auth.json"
-if [ -s "$auth" ]; then
-    export REGISTRY_AUTH_FILE="$auth"
-fi
-api="ghcr.io/chandra179/nadir-api:$revision"
-dashboard="ghcr.io/chandra179/nadir-dashboard:$revision"
+if [ -s "$auth" ]; then export REGISTRY_AUTH_FILE="$auth"; fi
 
-# Only promote a complete pair. Keep the running service intact on pull failure.
-for image in "$api" "$dashboard"; do
-    timeout -k 10 180 podman pull --retry=1 "$image"
+# A failed probe may cause the caller to run this installer again. Reuse the
+# verified images and avoid restarting containers already on this revision.
+running=yes
+for part in api dashboard; do
+    image="ghcr.io/chandra179/nadir-$part:$revision"
+    if ! podman image exists "$image"; then
+        timeout -k 10 180 podman pull --retry=1 "$image"
+    fi
     actual=$(podman image inspect --format '{{ index .Labels "org.opencontainers.image.revision" }}' "$image")
-    [ "$actual" = "$revision" ] || { echo "Unexpected image revision for $image" >&2; exit 1; }
+    [ "$actual" = "$revision" ] || { echo "Unexpected $part revision" >&2; exit 1; }
+    expected=$(podman image inspect --format '{{.Id}}' "$image")
+    role=$part
+    if [ "$part" = api ]; then role=app; fi
+    live=$(podman container inspect --format '{{.Image}} {{.State.Running}}' "nadir_${role}_1" 2>/dev/null || :)
+    if [ "$live" != "$expected true" ]; then running=no; fi
 done
 
-install -Dm644 deploy/compose/nadir.service "$HOME/.config/systemd/user/nadir.service"
-systemctl --user daemon-reload
-systemctl --user enable nadir.service
-
-# Use the running containers as rollback sources even after a partial tag update.
-previous_app=$(podman container inspect --format '{{.Image}}' nadir_app_1 2>/dev/null || :)
-previous_dashboard=$(podman container inspect --format '{{.Image}}' nadir_dashboard_1 2>/dev/null || :)
-if [ -n "$previous_app" ] && [ -n "$previous_dashboard" ]; then
-    podman tag "$previous_app" localhost/nadir_app:previous
-    podman tag "$previous_dashboard" localhost/nadir_dashboard:previous
+if [ "$running" = yes ] && systemctl --user is-active --quiet nadir.service; then
+    sh deploy/compose/check-service
+    exec sh deploy/compose/check-route
 fi
 
+# Capture the actual running pair before changing either tag.
+previous_api=$(podman container inspect --format '{{.Image}}' nadir_app_1 2>/dev/null || :)
+previous_dashboard=$(podman container inspect --format '{{.Image}}' nadir_dashboard_1 2>/dev/null || :)
 activate() {
     podman tag "$1" localhost/nadir_app:latest &&
     podman tag "$2" localhost/nadir_dashboard:latest &&
     systemctl --user restart nadir.service &&
     sh deploy/compose/check-service
 }
-if ! activate "$api" "$dashboard"; then
-    if [ -n "$previous_app" ] && [ -n "$previous_dashboard" ]; then
-        echo "Restoring previous Nadir images" >&2
-        activate "$previous_app" "$previous_dashboard"
+install -Dm644 deploy/compose/nadir.service "$HOME/.config/systemd/user/nadir.service"
+systemctl --user daemon-reload
+systemctl --user enable nadir.service
+if ! activate "ghcr.io/chandra179/nadir-api:$revision" "ghcr.io/chandra179/nadir-dashboard:$revision"; then
+    if [ -n "$previous_api" ] && [ -n "$previous_dashboard" ]; then
+        echo 'Restoring previous Nadir images' >&2
+        activate "$previous_api" "$previous_dashboard" || echo 'Nadir rollback failed' >&2
     fi
     exit 1
 fi
+# A routing failure is independent of the image pair. Report it without rolling back.
+sh deploy/compose/check-route

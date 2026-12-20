@@ -1,0 +1,54 @@
+#!/bin/sh
+# Exercise retries without contacting the registry or the host service manager.
+set -eu
+cd "$(dirname "$0")"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export HOME="$tmp" PATH="$tmp/bin:$PATH"
+mkdir -p "$HOME/work/nadir/deploy/compose" "$tmp/bin"
+cp check-service check-route install-service nadir.service "$HOME/work/nadir/deploy/compose/"
+mkdir -p "$HOME/.config/secrets"
+echo mocked > "$HOME/.config/secrets/nadir.env"
+cat > "$tmp/bin/mock" <<'EOF'
+#!/bin/sh
+echo "${0##*/} $*" >> "$HOME/events"
+case "${0##*/} $*" in
+    "git rev-parse"*) echo revision ;;
+    "podman image exists"*) test -f "$HOME/cached" ;;
+    "podman pull"*) test -z "${DENIED:-}" ;;
+    "podman image inspect"*Labels*) echo revision ;;
+    "podman image inspect"*) echo imageid ;;
+    "podman container inspect"*Running*) echo "imageid true" ;;
+    "podman container inspect"*app_1) echo old-api ;;
+    "podman container inspect"*dashboard_1) echo old-web ;;
+    "systemctl --user is-active"*) test -f "$HOME/cached" ;;
+    "systemctl "*|"podman tag "*) ;;
+    "curl "*8080/api/v1/sessions) echo 401 ;;
+    "curl "*"Host: nadir.chan179.com http://127.0.0.1:8080/"*) echo "${ROUTE_STATUS:-200}" ;;
+    "curl "*8100/api/v1/sessions) echo 401 ;;
+    "curl "*8100/*|"curl "*3100/*)
+        if [ "${STATUS:-200}" != 200 ] && ! grep -q "tag old-web" "$HOME/events"; then exit 1; fi
+        echo 200 ;;
+    *) exit 1 ;;
+esac
+EOF
+chmod +x "$tmp/bin/mock"
+for tool in git podman systemctl curl; do ln -s mock "$tmp/bin/$tool"; done
+cd "$HOME/work/nadir"
+if DENIED=yes sh deploy/compose/install-service; then exit 1; fi
+if grep -Eq '^(podman tag|systemctl)' "$HOME/events"; then exit 1; fi
+sh deploy/compose/install-service
+test "$(grep -c '^systemctl --user restart' "$HOME/events")" = 1
+: > "$HOME/events"
+if STATUS=403 sh deploy/compose/install-service; then exit 1; fi
+grep -qx 'podman tag old-api localhost/nadir_app:latest' "$HOME/events"
+grep -qx 'podman tag old-web localhost/nadir_dashboard:latest' "$HOME/events"
+test "$(grep -c '^systemctl --user restart' "$HOME/events")" = 2
+touch "$HOME/cached"
+: > "$HOME/events"
+if STATUS=403 sh deploy/compose/install-service; then exit 1; fi
+sh deploy/compose/install-service
+if grep -Eq 'build|podman (pull|tag)|systemctl --user restart' "$HOME/events"; then exit 1; fi
+grep -q '8080/api/v1/ready' "$HOME/events"
+if ROUTE_STATUS=404 sh deploy/compose/install-service; then exit 1; fi
+if grep -Eq 'podman (pull|tag)|systemctl --user restart' "$HOME/events"; then exit 1; fi
