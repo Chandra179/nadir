@@ -9,6 +9,7 @@ export type Attachment = {
 };
 
 type Props = {
+  guest?: boolean;
   query: string;
   attachments: Attachment[];
   busy: boolean;
@@ -24,6 +25,7 @@ type Props = {
 };
 
 export default function Composer({
+  guest,
   query,
   attachments,
   busy,
@@ -72,8 +74,8 @@ export default function Composer({
         className="mx-auto max-w-[720px]"
         onSubmit={(event) => { event.preventDefault(); onSubmit(); }}
       >
-        <div className="composer-box px-4 pt-3 pb-2">
-          <div id="composer-attachments" aria-live="polite" className="max-h-[26dvh] overflow-y-auto">
+        <div className={guest ? "composer-box guest-composer grid grid-cols-[auto_1fr_auto] items-center gap-x-2 p-2" : "composer-box px-4 pt-3 pb-2"}>
+          <div id="composer-attachments" aria-live="polite" className="col-span-full max-h-[26dvh] overflow-y-auto">
             {attachments.map(({ name, progress, error }) => (
               <div key={name} className={`flex gap-3 items-center rounded-xl border p-2.5 mb-3 ${error ? "bg-red-50 border-red-200" : "bg-panel border-line"}`}>
                 <span className="shrink-0 rounded-lg bg-wash text-accent text-xs font-semibold p-2">
@@ -104,25 +106,26 @@ export default function Composer({
           </div>
           <textarea
             ref={inputRef}
-            aria-label="Ask about your documents"
+            aria-label={guest ? "Ask Nadir" : "Ask about your documents"}
             value={query}
             onChange={(event) => onQueryChange(event.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Ask about your documents…"
+            placeholder={guest ? "Ask Nadir…" : "Ask about your documents…"}
             rows={1}
             required
-            className="w-full resize-none bg-transparent outline-none text-base min-h-10 leading-[1.6] pb-2.5 placeholder:text-muted max-h-[160px]"
+            className={`w-full min-w-0 resize-none bg-transparent outline-none text-base min-h-10 placeholder:text-muted max-h-[160px] ${guest ? "col-start-2 row-start-2 py-2 leading-6" : "leading-[1.6] pb-2.5"}`}
           />
-          <div className="flex items-center gap-2">
-            <div className="flex items-center">
+          <div className={guest ? "contents" : "flex items-center gap-2"}>
+            <div className="col-start-1 row-start-2 flex items-center">
               <button
                 type="button"
                 onClick={() => choose()}
                 disabled={busy || uploading}
                 aria-label="Add files"
+                title="Add files (PDF or Markdown)"
                 className="h-10 px-2 rounded-xl text-muted text-sm flex items-center gap-2 hover:bg-wash hover:text-accent transition"
               >
-                <Icon name="Paperclip" /> Add files
+                <Icon name="Paperclip" size={guest ? 21 : 18} />{!guest && " Add files"}
               </button>
               <input
                 id="document-picker"
@@ -139,20 +142,24 @@ export default function Composer({
                   replacement.current = undefined;
                 }}
               />
-              <span className="text-xs text-muted">PDF · MD</span>
+              {!guest && <span className="text-xs text-muted">PDF · MD</span>}
             </div>
             <button
               type={stopMode ? "button" : "submit"}
-              disabled={!stopMode && blocked}
+              disabled={!stopMode && (blocked || (guest && !query.trim()))}
               onClick={stopMode ? onStop : undefined}
               aria-label={stopMode ? "Stop response" : "Send message"}
-              className="ml-auto disabled:opacity-40 size-9 rounded-full bg-accent text-white flex items-center justify-center hover:bg-accent-dark transition"
+              className="col-start-3 row-start-2 ml-auto disabled:opacity-40 size-9 rounded-full bg-accent text-white flex items-center justify-center hover:bg-accent-dark transition"
             >
               {stopMode ? <StopIcon /> : <Icon name="ArrowUp" size={20} />}
             </button>
           </div>
         </div>
-        <div id="composer-hint" className="text-center text-[12px] text-muted mt-2">Check citations against your notes. Nadir cannot observe live system state.</div>
+        <div id="composer-hint" className="text-center text-[12px] text-muted mt-2">
+          {guest
+            ? "Guest chats and files clear on refresh, when you leave, or after 15 minutes idle. AI providers process your content."
+            : "Check citations against your notes. Nadir cannot observe live system state."}
+        </div>
       </form>
     </div>
   );

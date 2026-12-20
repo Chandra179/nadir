@@ -1,11 +1,12 @@
-import { guestHeaders, readResponse, request, streamURL } from "../../lib/http";
+import { guestHeaders, isGuest, openGuest, readResponse, request, streamURL } from "../../lib/http";
 import type { DocumentsResponse, IngestResponse } from "../../lib/api-contract";
 
 export function listDocuments(): Promise<DocumentsResponse> {
   return request<DocumentsResponse>("/api/v1/documents");
 }
 
-export function ingestDocuments(files: File[], onProgress: (percent: number) => void): Promise<IngestResponse> {
+export async function ingestDocuments(files: File[], onProgress: (percent: number) => void): Promise<IngestResponse> {
+  if (isGuest()) await openGuest();
   const form = new FormData();
   for (const file of files) form.append("files", file);
   // Fetch does not expose multipart upload progress. Keep a single import per batch.

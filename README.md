@@ -60,7 +60,7 @@ test users accordingly. A signed, HTTP-only cookie lasts 30 days from sign-in. E
 Settings → Sign out posts to `/api/v1/auth/logout` and clears this browser's
 cookie. Rotating the session secret invalidates all sessions.
 
-**Continue as guest** opens a temporary workspace without Google sign-in.
+Signed-out visitors can start chatting immediately. The first workspace request opens a temporary guest workspace with adaptive chat enabled, so uploads are optional. Google sign-in remains available in the header.
 The page holds a random access key in memory and sends it in X-Nadir-Guest.
 Refresh or exit discards the key and requests cleanup. Abandoned workspaces
 expire after 15 minutes without API activity. Guest documents, embeddings and

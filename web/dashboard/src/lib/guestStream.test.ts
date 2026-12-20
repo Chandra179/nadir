@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
 import { GuestStream } from "./guestStream";
-import { closeGuest, openGuest } from "./http";
+import { closeGuest, enterGuestMode, openGuest } from "./http";
 
 afterEach(() => {
   closeGuest();
@@ -21,6 +21,7 @@ it("streams guest tokens across chunk boundaries without leaking the key in the 
   const fetch = vi.fn().mockResolvedValueOnce(Response.json({ key: "temporary" }))
     .mockResolvedValueOnce(new Response(body)).mockResolvedValue(new Response());
   vi.stubGlobal("fetch", fetch);
+  enterGuestMode();
   await openGuest();
   const source = new GuestStream("/events");
   const tokens: string[] = [];

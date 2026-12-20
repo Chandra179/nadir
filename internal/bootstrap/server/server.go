@@ -117,6 +117,7 @@ func Server(ctx context.Context, cfg *config.Config) error {
 			guest.Ingest.MaxFileBytes = min(guest.Ingest.MaxFileBytes, 4<<20)
 			guest.Ingest.MaxChunksPerFile = min(guest.Ingest.MaxChunksPerFile, 256)
 			guest.Ingest.Workers = 1
+			guest.Chat.Adaptive = true // Guests can start chatting before uploading any documents.
 			guest.Chat.MaxRetainedTurns = min(guest.Chat.MaxRetainedTurns, 4)
 			guest.Enrichment.Contextual.Enabled = false
 			quiet := slog.New(slog.DiscardHandler)
