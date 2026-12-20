@@ -21,8 +21,8 @@ func TestLoadShippedYAML(t *testing.T) {
 	if cfg.Chat.Adaptive {
 		t.Fatal("adaptive routing should be opt-in")
 	}
-	if cfg.Ingest.MaxPDFBytes != 100_000_000 || cfg.Ingest.MaxFileBytes != 16<<20 || cfg.Ingest.MaxUploadBytes <= cfg.Ingest.MaxPDFBytes {
-		t.Fatal("expected room for a 100 MB PDF plus multipart headers and a 16 MiB Markdown limit")
+	if cfg.Ingest.MaxPDFBytes != 90_000_000 || cfg.Ingest.MaxFileBytes != 16<<20 || cfg.Ingest.MaxUploadBytes != 91_000_000 {
+		t.Fatal("expected room for a 90 MB PDF plus multipart headers and a 16 MiB Markdown limit")
 	}
 	if cfg.HTTP.UploadReadTimeout <= cfg.HTTP.ReadTimeout {
 		t.Fatal("uploads need a longer read deadline than ordinary requests")
