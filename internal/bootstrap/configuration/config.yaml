@@ -28,8 +28,9 @@ ingest:
   max_interval: 10s
   multiplier: 2.0
   workers: 8
-  max_file_bytes: 16777216       # 16 MiB per document upload/source file
-  max_upload_bytes: 67108864    # 64 MiB per multipart request
+  max_file_bytes: 16777216       # 16 MiB per Markdown file or converted document
+  max_pdf_bytes: 100000000       # 100 MB per original PDF
+  max_upload_bytes: 101000000   # 101 MB per multipart request
   embed_batch_size: 64           # bound each hosted embedding request
   max_chunks_per_file: 10000     # reject pathological documents before indexing
 

@@ -107,6 +107,22 @@ func TestRunReportsEachInputOutcomeInOrder(t *testing.T) {
 	}
 }
 
+func TestPDFSourceLimit(t *testing.T) {
+	intake := &fakeIntake{}
+	d := NewDependencies(DependenciesConfig{
+		Chunker: &fakeChunker{}, Embedder: fakeEmbedder{}, Store: &fakeStore{},
+		DocumentConverter: intake, MaxFileBytes: 32, MaxPDFBytes: 64, Workers: 1,
+	})
+	result, err := d.Run(context.Background(), []UploadFile{
+		{Name: "exact.PDF", Data: make([]byte, 64)},
+		{Name: "large.pdf", Data: make([]byte, 65)},
+		{Name: "large.md", Data: make([]byte, 33)},
+	}, RunOptions{})
+	if err != nil || result.Processed != 1 || result.Failed != 2 || intake.called != 1 || result.Files[0].Status != "processed" {
+		t.Fatalf("result=%+v intake calls=%d err=%v", result, intake.called, err)
+	}
+}
+
 func TestRunUsesDocumentIntakeBeforeIndexingPDF(t *testing.T) {
 	intake := &fakeIntake{}
 	chunkerFake := &fakeChunker{}

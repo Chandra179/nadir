@@ -305,6 +305,7 @@ func (rt *Runtime) connect(cfg *config.Config, log *slog.Logger, store documentS
 		},
 		Workers:          cfg.Ingest.Workers,
 		MaxFileBytes:     cfg.Ingest.MaxFileBytes,
+		MaxPDFBytes:      cfg.Ingest.MaxPDFBytes,
 		EmbedBatchSize:   cfg.Ingest.EmbedBatchSize,
 		MaxChunksPerFile: cfg.Ingest.MaxChunksPerFile,
 		DocumentPrefix:   cfg.Embedder.DocumentPrefix,

@@ -47,6 +47,7 @@ type DependenciesConfig struct {
 	Retry             RetryConfig
 	Workers           int
 	MaxFileBytes      int64
+	MaxPDFBytes       int64
 	EmbedBatchSize    int
 	MaxChunksPerFile  int
 	Log               *slog.Logger
@@ -75,6 +76,7 @@ type dependencies struct {
 	enrich          enrichment.Enricher
 	contextual      bool
 	maxFileBytes    int64
+	maxPDFBytes     int64
 	embedBatchSize  int
 	maxChunks       int
 	workers         int
@@ -131,6 +133,7 @@ func NewDependencies(cfg DependenciesConfig) *dependencies {
 		documentPrefix:  cfg.DocumentPrefix,
 		maxInputChars:   cfg.MaxInputChars,
 		maxFileBytes:    maxFileBytes,
+		maxPDFBytes:     cfg.MaxPDFBytes,
 		embedBatchSize:  embedBatchSize,
 		maxChunks:       maxChunks,
 		workers:         workers,

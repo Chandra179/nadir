@@ -4,8 +4,9 @@ import { useEffect, useRef, type KeyboardEvent } from "react";
 export type Attachment = {
   name: string;
   batch?: symbol;
-  progress?: number;
+  indexing?: boolean;
   error?: string;
+  retryFile?: File;
 };
 
 type Props = {
@@ -75,32 +76,36 @@ export default function Composer({
         onSubmit={(event) => { event.preventDefault(); onSubmit(); }}
       >
         <div className={guest ? "composer-box guest-composer grid grid-cols-[auto_1fr_auto] items-center gap-x-2 p-2" : "composer-box px-4 pt-3 pb-2"}>
-          <div id="composer-attachments" aria-live="polite" className="col-span-full max-h-[26dvh] overflow-y-auto">
-            {attachments.map(({ name, progress, error }) => (
-              <div key={name} className={`flex gap-3 items-center rounded-xl border p-2.5 mb-3 ${error ? "bg-red-50 border-red-200" : "bg-panel border-line"}`}>
-                <span className="shrink-0 rounded-lg bg-wash text-accent text-xs font-semibold p-2">
+          <div id="composer-attachments" aria-live="polite" className="col-span-full flex flex-wrap gap-2 min-w-0 max-h-[26dvh] overflow-y-auto not-empty:mb-2">
+            {attachments.map(({ name, batch, indexing, error, retryFile }) => (
+              <div key={name} className={`flex w-fit max-w-[min(100%,18rem)] items-center gap-2 rounded-xl border p-1.5 ${error ? "bg-red-50 border-red-200" : "bg-panel border-line"}`}>
+                <span className="shrink-0 rounded-lg bg-wash text-accent text-xs font-semibold px-1.5 py-1">
                   {name.toLowerCase().endsWith(".pdf") ? "PDF" : "MD"}
                 </span>
-                <div className="min-w-0 flex-1 text-xs">
-                  <div className="font-semibold text-sm text-ink truncate" title={name}>{name}</div>
-                  {error ? (
+                <div className="min-w-0 text-xs">
+                  <div className="font-medium text-sm text-ink truncate" title={name}>{name}</div>
+                  {error && (
                     <>
                       <div className="text-red-800 break-words">{error}</div>
-                      <button type="button" disabled={busy || uploading} onClick={() => choose(name)}
-                        className="text-accent font-semibold py-1">Replace file</button>
-                    </>
-                  ) : progress === undefined ? (
-                    <span className="text-emerald-700">✓ Ready to ask</span>
-                  ) : (
-                    <>
-                      <span className="text-accent">{progress === 100 ? "Indexing…" : `Uploading… ${progress}%`}</span>
-                      <progress aria-label="Batch upload" className="block w-full h-1.5 accent-accent mt-1"
-                        max={100} value={progress === 100 ? undefined : progress} />
+                      <div className="flex gap-4">
+                        {retryFile && (
+                          <button type="button" disabled={busy || uploading} onClick={() => void onUpload([retryFile])}
+                            className="text-accent font-semibold py-1 disabled:opacity-50">Retry</button>
+                        )}
+                        <button type="button" disabled={busy || uploading} onClick={() => choose(name)}
+                          className="text-accent font-semibold py-1 disabled:opacity-50">Replace file</button>
+                      </div>
                     </>
                   )}
                 </div>
+                {batch ? (
+                  <span role="status" title={indexing ? "Indexing" : "Uploading"}
+                    className="size-4 shrink-0 rounded-full border-2 border-accent border-t-transparent motion-safe:animate-spin">
+                    <span className="sr-only">{indexing ? "Indexing" : "Uploading"} {name}</span>
+                  </span>
+                ) : !error && <span className="sr-only">Ready to ask</span>}
                 <button type="button" aria-label={`Dismiss ${name}`} onClick={() => onRemoveAttachment(name)}
-                  title="Remove from this message only" className="size-9 rounded-full hover:bg-wash text-xl text-muted">×</button>
+                  title="Remove from this message only" className="size-7 shrink-0 rounded-full hover:bg-wash text-xl text-muted">×</button>
               </div>
             ))}
           </div>

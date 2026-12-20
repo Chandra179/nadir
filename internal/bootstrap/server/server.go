@@ -113,7 +113,8 @@ func Server(ctx context.Context, cfg *config.Config) error {
 			guest := *cfg
 			guest.Documents.Paths = nil
 			guest.Documents.Mode = config.DocumentsModeUploadOnly
-			guest.Ingest.MaxUploadBytes = min(guest.Ingest.MaxUploadBytes, 4<<20)
+			// Allow one PDF plus multipart headers while bounding guest memory.
+			guest.Ingest.MaxUploadBytes = min(guest.Ingest.MaxUploadBytes, max(4<<20, guest.Ingest.MaxPDFBytes+1_000_000))
 			guest.Ingest.MaxFileBytes = min(guest.Ingest.MaxFileBytes, 4<<20)
 			guest.Ingest.MaxChunksPerFile = min(guest.Ingest.MaxChunksPerFile, 256)
 			guest.Ingest.Workers = 1
@@ -198,6 +199,7 @@ func serveWorkspace(ctx context.Context, cfg *config.Config, graph *runtime.Runt
 		DocumentsMode:           cfg.Documents.Mode,
 		HistorySessionPageSize:  cfg.History.SessionPageSize,
 		MaxDocumentFileBytes:    cfg.Ingest.MaxFileBytes,
+		MaxPDFBytes:             cfg.Ingest.MaxPDFBytes,
 		MaxUploadBytes:          cfg.Ingest.MaxUploadBytes,
 		UploadReadTimeout:       cfg.HTTP.UploadReadTimeout,
 		ReadinessTimeout:        cfg.HTTP.ReadinessTimeout,

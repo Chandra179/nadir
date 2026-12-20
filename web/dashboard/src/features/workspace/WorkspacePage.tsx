@@ -47,7 +47,7 @@ export default function WorkspacePage({ google = false, guest = false, loginFail
   const [deleteAllError, setDeleteAllError] = useState("");
   const picker = useRef<HTMLInputElement>(null);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
-  const uploading = attachments.some((item) => item.progress !== undefined);
+  const uploading = attachments.some((item) => item.batch !== undefined);
   const blocked = uploading || attachments.some((item) => item.error);
   const [documentRevision, setDocumentRevision] = useState(0);
   const readerRef = useRef<HTMLDivElement | null>(null);
@@ -236,7 +236,8 @@ export default function WorkspacePage({ google = false, guest = false, loginFail
 
   const upload = useCallback(async (files: File[], replace?: string) => {
     const batch = Symbol();
-    const pending = [...new Set(files.map((file) => file.name))].map((name) => ({ name, batch, progress: 0 }));
+    const byName = new Map(files.map((file) => [file.name, file]));
+    const pending = [...byName.keys()].map((name) => ({ name, batch }));
     setAttachments((current) => [
       ...current.filter((item) => item.name !== replace && !pending.some((file) => file.name === item.name)),
       ...pending,
@@ -245,21 +246,22 @@ export default function WorkspacePage({ google = false, guest = false, loginFail
     const update = (change: (item: Attachment) => Attachment) =>
       setAttachments((current) => current.map((item) => item.batch === batch ? change(item) : item));
     try {
-      const response = await ingestDocuments(files, (progress) => update((item) => ({ ...item, progress })));
+      const response = await ingestDocuments(files, () => update((item) => ({ ...item, indexing: true })));
       update(({ name }) => {
         const result = response.files?.find((file) => file.name === name && file.status === "failed");
         if (result?.status === "failed") {
           const reason = result.error || "Import failed";
-          const error = reason.includes("PDF intake is disabled")
+          const pdfDisabled = reason.includes("PDF intake is disabled");
+          const error = pdfDisabled
             ? "PDF uploads are disabled. Choose a Markdown file (.md)."
             : reason + (result.published ? " (update is visible; cleanup needs a retry)" : "");
-          return { name, error };
+          return { name, error, retryFile: pdfDisabled ? undefined : byName.get(name) };
         }
         if (response.names?.includes(name) || response.failed === 0 || response.files?.some((file) => file.name === name)) return { name };
-        return { name, error: response.error || "Import failed" };
+        return { name, retryFile: byName.get(name), error: response.error || "Import failed" };
       });
     } catch (cause) {
-      update(({ name }) => ({ name, error: messageFrom(cause, "Import failed") }));
+      update(({ name }) => ({ name, retryFile: byName.get(name), error: messageFrom(cause, "Import failed") }));
     } finally {
       setDocumentRevision((value) => value + 1);
     }

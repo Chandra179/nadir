@@ -40,6 +40,7 @@ type DependenciesConfig struct {
 	DocumentsIgnorePatterns []string
 	DocumentsMode           string
 	MaxDocumentFileBytes    int64
+	MaxPDFBytes             int64
 	MaxUploadBytes          int64
 	UploadReadTimeout       time.Duration
 	Readiness               ReadinessFunc
@@ -58,6 +59,7 @@ type dependencies struct {
 	documentsIgnorePatterns []string
 	documentsMode           string
 	maxDocumentFileBytes    int64
+	maxPDFBytes             int64
 	maxUploadBytes          int64
 	uploadReadTimeout       time.Duration
 	readiness               ReadinessFunc
@@ -94,6 +96,7 @@ func NewDependencies(cfg DependenciesConfig) *dependencies {
 		documentsIgnorePatterns: cfg.DocumentsIgnorePatterns,
 		documentsMode:           cfg.DocumentsMode,
 		maxDocumentFileBytes:    cfg.MaxDocumentFileBytes,
+		maxPDFBytes:             cfg.MaxPDFBytes,
 		maxUploadBytes:          cfg.MaxUploadBytes,
 		uploadReadTimeout:       cfg.UploadReadTimeout,
 		readiness:               cfg.Readiness,

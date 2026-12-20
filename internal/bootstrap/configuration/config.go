@@ -167,6 +167,7 @@ type IngestConfig struct {
 	Multiplier       float64       `yaml:"multiplier"`
 	Workers          int           `yaml:"workers"`
 	MaxFileBytes     int64         `yaml:"max_file_bytes"`
+	MaxPDFBytes      int64         `yaml:"max_pdf_bytes"`
 	MaxUploadBytes   int64         `yaml:"max_upload_bytes"`
 	EmbedBatchSize   int           `yaml:"embed_batch_size"`
 	MaxChunksPerFile int           `yaml:"max_chunks_per_file"`
@@ -629,8 +630,11 @@ func (c *Config) applyDefaults() {
 	if c.Ingest.MaxFileBytes <= 0 {
 		c.Ingest.MaxFileBytes = 16 << 20
 	}
+	if c.Ingest.MaxPDFBytes <= 0 {
+		c.Ingest.MaxPDFBytes = c.Ingest.MaxFileBytes
+	}
 	if c.Ingest.MaxUploadBytes <= 0 {
-		c.Ingest.MaxUploadBytes = 64 << 20
+		c.Ingest.MaxUploadBytes = max(64<<20, c.Ingest.MaxPDFBytes+1_000_000)
 	}
 	if c.Ingest.Workers <= 0 {
 		c.Ingest.Workers = 8

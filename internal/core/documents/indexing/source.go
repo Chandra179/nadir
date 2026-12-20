@@ -10,11 +10,18 @@ import (
 	"strings"
 )
 
+func sourceLimit(name string, maxFileBytes, maxPDFBytes int64) int64 {
+	if maxPDFBytes > 0 && strings.EqualFold(filepath.Ext(name), ".pdf") {
+		return maxPDFBytes
+	}
+	return maxFileBytes
+}
+
 // DiscoverFiles reads supported source files from configured source paths. Ignore
 // patterns match either the path relative to a configured directory or the
 // file's base name. The returned order is stable so repeated source sweeps
 // are deterministic and easier to observe.
-func DiscoverFiles(paths []string, ignorePatterns []string, maxFileBytes int64) ([]UploadFile, error) {
+func DiscoverFiles(paths []string, ignorePatterns []string, maxFileBytes, maxPDFBytes int64) ([]UploadFile, error) {
 	var files []UploadFile
 	for _, rawRoot := range paths {
 		root, err := expandHome(rawRoot)
@@ -59,7 +66,7 @@ func DiscoverFiles(paths []string, ignorePatterns []string, maxFileBytes int64) 
 		sort.Strings(rootFiles)
 
 		for _, filePath := range rootFiles {
-			data, err := readBoundedFile(filePath, maxFileBytes)
+			data, err := readBoundedFile(filePath, sourceLimit(filePath, maxFileBytes, maxPDFBytes))
 			if err != nil {
 				return nil, fmt.Errorf("read source %q: %w", filePath, err)
 			}

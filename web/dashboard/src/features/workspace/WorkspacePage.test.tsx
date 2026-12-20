@@ -50,11 +50,50 @@ describe("WorkspacePage", () => {
     await waitFor(() => expect(screen.queryByText("Thinking…")).not.toBeInTheDocument());
   });
 
+  it("offers retry when a stalled upload times out", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ enabled: true, sessions: [] })));
+    const xhr = { upload: {}, open: vi.fn(), send: vi.fn(), timeout: 0, ontimeout: () => {} };
+    vi.stubGlobal("XMLHttpRequest", class { constructor() { return xhr; } });
+    const { container } = render(<WorkspacePage />);
+    await user.upload(container.querySelector('input[type="file"]') as HTMLInputElement, new File(["pdf"], "notes.pdf"));
+    expect(xhr.timeout).toBe(120_000);
+    await act(async () => xhr.ontimeout());
+    expect(screen.getByText(/Upload timed out/)).toBeVisible();
+    expect(screen.queryByText("Uploading notes.pdf")).toBeNull();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
+  });
+
+  it("retries only the selected file after a lost connection", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ enabled: true, sessions: [] })));
+    const xhr = {
+      upload: {}, open: vi.fn(), send: vi.fn(), onerror: () => {}, onload: () => {},
+      status: 200, responseText: JSON.stringify({ failed: 0, names: ["notes.pdf"] }),
+    };
+    vi.stubGlobal("XMLHttpRequest", class { constructor() { return xhr; } });
+    const { container } = render(<WorkspacePage />);
+    const file = new File(["pdf"], "notes.pdf", { type: "application/pdf" });
+    await user.upload(container.querySelector('input[type="file"]') as HTMLInputElement, [
+      file, new File(["text"], "other.md"),
+    ]);
+    await act(async () => xhr.onerror());
+    await user.click(screen.getAllByRole("button", { name: "Retry" })[0]);
+    expect(xhr.send).toHaveBeenCalledTimes(2);
+    const sent = xhr.send.mock.calls[1][0].getAll("files");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toBe(file);
+    expect(screen.getByRole("button", { name: "Retry" })).toBeDisabled();
+    await act(async () => xhr.onload());
+    expect(screen.getByText(/Ready to ask/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
+  });
+
   it("shows a partial import failure and attaches only the successful file", async () => {
     const user = userEvent.setup();
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ enabled: true, sessions: [] })));
     const xhr = {
-      upload: { onprogress: vi.fn<(event: ProgressEvent) => void>(), onload: () => {} },
+      upload: { onload: () => {} },
       open: vi.fn(), send: vi.fn(), onload: () => {}, status: 200,
       responseText: JSON.stringify({
         processed: 1, skipped: 0, failed: 1, removed: 0, names: ["good.md"], files: [
@@ -71,10 +110,10 @@ describe("WorkspacePage", () => {
     const send = screen.getByRole("button", { name: "Send message" });
     expect(send).toBeDisabled();
     expect(screen.getByText("bad.pdf").closest(".composer-box")).toBeTruthy();
-    act(() => xhr.upload.onprogress(new ProgressEvent("progress", { lengthComputable: true, loaded: 1, total: 2 })));
-    expect(screen.getAllByText("Uploading… 50%")).toHaveLength(2);
+    expect(screen.getAllByRole("status")).toHaveLength(2);
+    expect(screen.getByText("Uploading bad.pdf")).toBeInTheDocument();
     act(() => xhr.upload.onload());
-    expect(screen.getAllByText("Indexing…")).toHaveLength(2);
+    expect(screen.getByText("Indexing bad.pdf")).toBeInTheDocument();
     act(() => xhr.onload());
     expect(await screen.findByText(/PDF uploads are disabled/)).toBeInTheDocument();
     expect(screen.getByText(/Ready to ask/)).toBeInTheDocument();

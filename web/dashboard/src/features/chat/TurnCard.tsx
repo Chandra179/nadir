@@ -1,4 +1,3 @@
-import NadirMark from "../../components/NadirMark";
 import Icon from "../../components/Icon";
 import { useEffect, useId, useState } from "react";
 
@@ -310,13 +309,7 @@ export default function TurnCard({ onAddFiles, turn, sequence = turn.sequence ??
         <p className="text-[14px] text-danger">{turn.error}</p>
       ) : (
         <>
-          {hasAnswer && !turn.generate_error ? (
-            <div className="flex items-center gap-2 text-xs text-accent font-semibold mb-4">
-              <NadirMark size={18} /> Nadir
-              {turn.answer_mode === "general" && <span className="font-normal text-muted">· General AI</span>}
-              {citations.length > 0 && <span>· {citations.length} {citations.length === 1 ? "source" : "sources"}</span>}
-            </div>
-          ) : noMatches ? (
+          {noMatches ? (
             <>
               <p className="text-base leading-relaxed">I couldn’t find a matching passage. Try rephrasing your question or adding a document.</p>
               <details className="mt-3 text-sm text-muted">
@@ -324,7 +317,7 @@ export default function TurnCard({ onAddFiles, turn, sequence = turn.sequence ??
                 {trace}
               </details>
             </>
-          ) : trace}
+          ) : (!hasAnswer || turn.generate_error) && trace}
 
           {hasAnswer && (
             <div className={`nadir-turn-a text-base text-ink leading-[1.7] ${turn.streaming ? "nadir-streaming" : ""}`}>

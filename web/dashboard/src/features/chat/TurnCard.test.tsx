@@ -24,8 +24,10 @@ describe("TurnCard", () => {
   it("keeps general answers and upload requests free of search traces", async () => {
     const pick = vi.fn();
     const props = { ...turn, results: [], count: 0 };
-    const { rerender } = render(<TurnCard turn={{ ...props, answer_mode: "general" }} onEdit={vi.fn()} />);
-    expect(screen.getByText(/General AI/)).toBeVisible();
+    const { container, rerender } = render(<TurnCard turn={{ ...props, answer_mode: "general" }} onEdit={vi.fn()} />);
+    expect(screen.getByText("The answer is grounded in the document.")).toBeVisible();
+    expect(screen.queryByText(/Nadir|General AI/)).toBeNull();
+    expect(container.querySelector('img[src="/nadir-fold.svg"]')).toBeNull();
     expect(screen.queryByText("Retrieval and generation details")).toBeNull();
     rerender(<TurnCard turn={{ ...props, answer_mode: "upload" }} onEdit={vi.fn()} onAddFiles={pick} />);
     await userEvent.click(screen.getByRole("button", { name: "Add files" }));

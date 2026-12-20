@@ -25,7 +25,7 @@ func TestDiscoverFilesIsStableAndHonorsIgnorePatterns(t *testing.T) {
 		}
 	}
 
-	files, err := DiscoverFiles([]string{root}, []string{"nested/skip.md", ".hidden.md"}, 1024)
+	files, err := DiscoverFiles([]string{root}, []string{"nested/skip.md", ".hidden.md"}, 1024, 1024)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestDiscoverFilesRejectsOversizedFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte("12345"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := DiscoverFiles([]string{root}, nil, 4); err == nil {
+	if _, err := DiscoverFiles([]string{root}, nil, 4, 4); err == nil {
 		t.Fatal("expected oversized source error")
 	}
 }

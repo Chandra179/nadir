@@ -84,11 +84,12 @@ func (d *dependencies) run(ctx context.Context, files []UploadFile, options RunO
 			continue
 		}
 		seenNames[f.Name] = struct{}{}
-		if d.maxFileBytes > 0 && int64(len(f.Data)) > d.maxFileBytes {
-			failFile(index, f.Name, fmt.Errorf("source exceeds max file size of %d bytes", d.maxFileBytes))
+		limit := sourceLimit(f.Name, d.maxFileBytes, d.maxPDFBytes)
+		if limit > 0 && int64(len(f.Data)) > limit {
+			failFile(index, f.Name, fmt.Errorf("source exceeds max file size of %d bytes", limit))
 			d.log.Warn("skipping oversized file",
 				slog.String("path", f.Name), slog.Int64("bytes", int64(len(f.Data))),
-				slog.Int64("max_bytes", d.maxFileBytes))
+				slog.Int64("max_bytes", limit))
 			continue
 		}
 		sha := contentSHA(f.Data)

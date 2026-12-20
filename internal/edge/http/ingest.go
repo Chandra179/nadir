@@ -75,7 +75,8 @@ func (d *dependencies) Ingest(w http.ResponseWriter, r *http.Request) {
 					d.respondIngestError(w, http.StatusBadRequest, fmt.Sprintf("open %s: %v", fh.Filename, err))
 					return
 				}
-				data, err := io.ReadAll(f)
+				data := make([]byte, fh.Size)
+				_, err = io.ReadFull(f, data)
 				_ = f.Close()
 				if err != nil {
 					d.respondIngestError(w, http.StatusBadRequest, fmt.Sprintf("read %s: %v", fh.Filename, err))
@@ -92,7 +93,7 @@ func (d *dependencies) Ingest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var err error
-		files, err = indexing.DiscoverFiles(d.documentsPaths, d.documentsIgnorePatterns, d.maxDocumentFileBytes)
+		files, err = indexing.DiscoverFiles(d.documentsPaths, d.documentsIgnorePatterns, d.maxDocumentFileBytes, d.maxPDFBytes)
 		if err != nil {
 			d.respondIngestError(w, http.StatusBadRequest, err.Error())
 			return
