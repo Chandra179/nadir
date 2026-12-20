@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"nadir/internal/bootstrap/configuration"
 	"nadir/internal/edge/http"
 )
 
@@ -69,4 +70,18 @@ func TestGuestIsolationAndCleanup(t *testing.T) {
 	request("POST", guestPath, "", 429)
 	require.NoError(t, g.drain(t.Context()))
 	require.Equal(t, opened, closed)
+}
+
+func TestGuestIngestLimits(t *testing.T) {
+	c := config.IngestConfig{MaxFileBytes: 32 << 20, MaxPDFBytes: 90_000_000, MaxUploadBytes: 100_000_000, MaxChunksPerFile: 10_000}
+	guest := guestIngestConfig(c)
+	require.Equal(t, int64(16<<20), guest.MaxFileBytes)
+	require.Equal(t, 4096, guest.MaxChunksPerFile)
+	require.Equal(t, int64(90_000_000), guest.MaxPDFBytes)
+	require.Equal(t, int64(91_000_000), guest.MaxUploadBytes)
+
+	c.MaxFileBytes, c.MaxChunksPerFile = 8<<20, 500
+	guest = guestIngestConfig(c)
+	require.Equal(t, c.MaxFileBytes, guest.MaxFileBytes)
+	require.Equal(t, c.MaxChunksPerFile, guest.MaxChunksPerFile)
 }

@@ -67,11 +67,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 			guest := *cfg
 			guest.Documents.Paths = nil
 			guest.Documents.Mode = config.DocumentsModeUploadOnly
-			// Allow one PDF plus multipart headers while bounding guest memory.
-			guest.Ingest.MaxUploadBytes = min(guest.Ingest.MaxUploadBytes, max(4<<20, guest.Ingest.MaxPDFBytes+1_000_000))
-			guest.Ingest.MaxFileBytes = min(guest.Ingest.MaxFileBytes, 4<<20)
-			guest.Ingest.MaxChunksPerFile = min(guest.Ingest.MaxChunksPerFile, memory.MaxGuestChunks)
-			guest.Ingest.Workers = 1
+			guest.Ingest = guestIngestConfig(cfg.Ingest)
 			guest.Chat.Adaptive = true // Guests can start chatting before uploading any documents.
 			guest.Chat.MaxRetainedTurns = min(guest.Chat.MaxRetainedTurns, 4)
 			guest.Enrichment.Contextual.Enabled = false
@@ -196,4 +192,12 @@ func (services *providers) serveWorkspace(ctx context.Context, cfg *config.Confi
 		handler: api.NewRouter(http.NewServeMux(), api.NewDependencies(apiConfig)),
 		drain:   chatService.Drain,
 	}, nil
+}
+
+func guestIngestConfig(c config.IngestConfig) config.IngestConfig {
+	c.MaxFileBytes = min(c.MaxFileBytes, 16<<20)
+	c.MaxUploadBytes = min(c.MaxUploadBytes, max(c.MaxFileBytes, c.MaxPDFBytes)+1_000_000)
+	c.MaxChunksPerFile = min(c.MaxChunksPerFile, memory.MaxGuestChunks)
+	c.Workers = 1
+	return c
 }

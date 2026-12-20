@@ -14,7 +14,7 @@ import (
 )
 
 // MaxGuestChunks bounds the total chunks held in one guest workspace.
-const MaxGuestChunks = 1024
+const MaxGuestChunks = 4096
 const maxGuestFiles = 16
 
 type document struct {
