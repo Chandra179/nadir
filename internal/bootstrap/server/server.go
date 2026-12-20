@@ -70,7 +70,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 			// Allow one PDF plus multipart headers while bounding guest memory.
 			guest.Ingest.MaxUploadBytes = min(guest.Ingest.MaxUploadBytes, max(4<<20, guest.Ingest.MaxPDFBytes+1_000_000))
 			guest.Ingest.MaxFileBytes = min(guest.Ingest.MaxFileBytes, 4<<20)
-			guest.Ingest.MaxChunksPerFile = min(guest.Ingest.MaxChunksPerFile, 256)
+			guest.Ingest.MaxChunksPerFile = min(guest.Ingest.MaxChunksPerFile, memory.MaxGuestChunks)
 			guest.Ingest.Workers = 1
 			guest.Chat.Adaptive = true // Guests can start chatting before uploading any documents.
 			guest.Chat.MaxRetainedTurns = min(guest.Chat.MaxRetainedTurns, 4)

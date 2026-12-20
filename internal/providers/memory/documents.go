@@ -3,7 +3,7 @@ package memory
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -12,6 +12,10 @@ import (
 	"nadir/internal/core/documents/indexing"
 	"nadir/internal/core/retrieval/search"
 )
+
+// MaxGuestChunks bounds the total chunks held in one guest workspace.
+const MaxGuestChunks = 1024
+const maxGuestFiles = 16
 
 type document struct {
 	sha    string
@@ -35,8 +39,11 @@ func (d *Documents) ReplaceDocument(_ context.Context, path, sha string, chunks 
 			total += len(f.chunks)
 		}
 	}
-	if total > 256 || (len(d.files) >= 16 && d.files[path].sha == "") {
-		return errors.New("guest limit reached (16 files or 256 chunks)")
+	if total > MaxGuestChunks {
+		return fmt.Errorf("guest workspace exceeds %d chunks. Sign in or upload a smaller file", MaxGuestChunks)
+	}
+	if _, replacing := d.files[path]; !replacing && len(d.files) >= maxGuestFiles {
+		return fmt.Errorf("guest workspace is limited to %d files", maxGuestFiles)
 	}
 	d.files[path] = document{sha, chunks}
 	return nil

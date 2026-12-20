@@ -8,7 +8,7 @@
 | `cloudflare` | Workers AI embeddings and reranking |
 | `llamaparse` | Convert PDFs to Markdown |
 | `cloudhttp` | Shared HTTP requests, provider limits and response handling |
-| `memory` | Temporary guest documents and chat history |
+| `memory` | Temporary guest documents (16 files, 1,024 chunks total) and chat history |
 | [Qdrant](qdrant/README.md) | Persistent documents, semantic cache and history |
 
 Keep provider protocols here. Core packages decide how to rank results, retry indexing and manage conversations.
