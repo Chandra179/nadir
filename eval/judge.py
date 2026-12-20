@@ -1,12 +1,19 @@
 """Explicit OpenAI-compatible judge configuration and Ragas metric mapping."""
 
 from dataclasses import dataclass
+from importlib.util import find_spec
 import math
 import os
 
 from eval.api import validate_url
 
-METRICS = ("faithfulness", "factual_correctness", "context_precision", "context_recall")
+METRICS = ("faithfulness", "factual_correctness")
+CONTEXT_METRICS = ("context_precision", "context_recall")
+
+
+def require_ragas():
+    if find_spec("ragas") is None:
+        raise ValueError("Scoring requires Ragas. Install with python -m pip install -r eval/requirements-ragas.lock")
 
 
 @dataclass(frozen=True)

@@ -7,9 +7,9 @@ import (
 	"time"
 )
 
-func TestControllerSharesOperationBudget(t *testing.T) {
+func TestIndexingAllowsOnlyOneWriter(t *testing.T) {
 	controller := New(Config{
-		Indexing: OperationConfig{MaxConcurrent: 1, QueueTimeout: 10 * time.Millisecond},
+		IndexingQueueTimeout: 10 * time.Millisecond,
 	})
 	release, err := controller.Acquire(context.Background(), Indexing)
 	if err != nil {
@@ -25,8 +25,8 @@ func TestControllerSharesOperationBudget(t *testing.T) {
 
 func TestControllerKeepsOperationBudgetsIndependent(t *testing.T) {
 	controller := New(Config{
-		Indexing:    OperationConfig{MaxConcurrent: 1, QueueTimeout: time.Millisecond},
-		Destructive: OperationConfig{MaxConcurrent: 1, QueueTimeout: time.Millisecond},
+		IndexingQueueTimeout: time.Millisecond,
+		Destructive:          OperationConfig{MaxConcurrent: 1, QueueTimeout: time.Millisecond},
 	})
 	release, err := controller.Acquire(context.Background(), Indexing)
 	if err != nil {

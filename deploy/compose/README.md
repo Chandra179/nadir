@@ -17,7 +17,7 @@ curl -fsS http://127.0.0.1:8100/api/v1/ready
 ```
 
 The host port is published on loopback. For hosted Google sign-in, see [Private workspaces](../../README.md#private-workspaces-for-a-hosted-go-api).
-The source mount overlay applies to single-user operation.
+Use the dashboard or API to upload documents.
 
 The API checks Qdrant and model catalogs without running inference. Send an
 actual query to verify inference capacity. Enable optional hosted reranking,
@@ -26,15 +26,6 @@ enrichment, or PDF intake with `RERANKER_ENABLED=true`,
 also requires `LLAMA_CLOUD_API_KEY`. If you change a role’s `*_API_KEY_ENV`
 name, pass the corresponding secret into the `app` container in a Compose
 override.
-
-To mount an existing source directory, set an absolute `DOCUMENTS_DIR` and
-add the sources overlay. The overlay passes the mounted directory to Nadir as
-`/app/source`. Trigger ingestion after the API becomes ready:
-
-```sh
-podman compose -f "$PWD/deploy/compose/compose.yaml" -f "$PWD/deploy/compose/compose.sources.yaml" up -d --build
-curl -fsS -X POST http://127.0.0.1:8100/api/v1/documents
-```
 
 Keep a remotely deployed API on a private network or behind access controls.
 Run one replica while stream replay, cancellation, and write coordination
@@ -50,7 +41,7 @@ existing index to the hosted embedding model.
 The production overlay adds a non-root static file
 server for the React dashboard. The shared host proxy routes /api/* to
 127.0.0.1:8100 and everything else to 127.0.0.1:3100. Keep NADIR_PORT at
-8100 and leave HOST_DOCUMENTS_PATHS unset. Run one API replica. Use the
+8100 and run one API replica. Use the
 [shared infrastructure setup](https://github.com/Chandra179/infra) for
 rootless Podman, lingering and the host Caddy configuration.
 

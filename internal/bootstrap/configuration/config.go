@@ -18,7 +18,7 @@ import (
 // environment overrides.
 type Config struct {
 	Production    bool                `yaml:"production"`
-	Budget        BudgetConfig        `yaml:"budget"`
+	AIBudget      AIBudgetConfig      `yaml:"ai_budget"`
 	HTTP          HTTPConfig          `yaml:"http"`
 	Google        GoogleConfig        `yaml:"-"`
 	Profiling     ProfilingConfig     `yaml:"profiling"`
@@ -40,12 +40,12 @@ type Config struct {
 	PDF           PDFConfig           `yaml:"pdf"`
 }
 
-// BudgetConfig reserves an operator-supplied worst-case price per provider POST.
-type BudgetConfig struct {
+// AIBudgetConfig reserves an operator-supplied worst-case price per provider POST.
+type AIBudgetConfig struct {
 	DailyCallsPerUser  int    `yaml:"daily_calls_per_user"`
 	DailyMicroUSD      int    `yaml:"daily_micro_usd"`
 	MaxRequestMicroUSD int    `yaml:"max_request_micro_usd"`
-	Directory          string `yaml:"directory"`
+	UsageDirectory     string `yaml:"usage_directory"`
 }
 
 // ChatConfig tunes the chat use-case (ADR 0006): prompt assembly and the
@@ -224,9 +224,11 @@ type RerankerConfig struct {
 
 // GatesConfig bounds generation, single-writer indexing and destructive mutations.
 type GatesConfig struct {
-	Generation  GateOperationConfig `yaml:"generation"`
-	Indexing    GateOperationConfig `yaml:"indexing"`
-	Destructive GateOperationConfig `yaml:"destructive"`
+	Generation GateOperationConfig `yaml:"generation"`
+	Indexing   struct {
+		QueueTimeout time.Duration `yaml:"queue_timeout"`
+	} `yaml:"indexing"`
+	DestructiveOperations GateOperationConfig `yaml:"destructive_operations"`
 }
 
 // GateOperationConfig bounds one process-wide operation budget.
@@ -342,7 +344,7 @@ func (c *Config) applyEnv() error {
 	if err := c.envBool(&c.Production, "NADIR_PRODUCTION"); err != nil {
 		return err
 	}
-	c.envStr(&c.Budget.Directory, "AI_USAGE_DIR")
+	c.envStr(&c.AIBudget.UsageDirectory, "AI_USAGE_DIR")
 	c.envStr(&c.HTTP.Addr, "HTTP_ADDR")
 	c.envStr(&c.Google.ClientID, "GOOGLE_CLIENT_ID")
 	c.envStr(&c.Google.ClientSecret, "GOOGLE_CLIENT_SECRET")
@@ -361,9 +363,9 @@ func (c *Config) applyEnv() error {
 		{&c.Qdrant.HnswM, "QDRANT_HNSW_M"},
 		{&c.Qdrant.HnswEfConstruct, "QDRANT_HNSW_EF_CONSTRUCT"},
 		{&c.Qdrant.HnswFullScanThreshold, "QDRANT_HNSW_FULL_SCAN_THRESHOLD"},
-		{&c.Budget.DailyCallsPerUser, "AI_DAILY_CALLS_PER_USER"},
-		{&c.Budget.DailyMicroUSD, "AI_DAILY_BUDGET_MICRO_USD"},
-		{&c.Budget.MaxRequestMicroUSD, "AI_MAX_REQUEST_MICRO_USD"},
+		{&c.AIBudget.DailyCallsPerUser, "AI_DAILY_CALLS_PER_USER"},
+		{&c.AIBudget.DailyMicroUSD, "AI_DAILY_BUDGET_MICRO_USD"},
+		{&c.AIBudget.MaxRequestMicroUSD, "AI_MAX_REQUEST_MICRO_USD"},
 		{&c.Qdrant.IndexingThreshold, "QDRANT_INDEXING_THRESHOLD"},
 		{&c.Qdrant.HnswEf, "QDRANT_HNSW_EF"},
 	} {
@@ -506,14 +508,16 @@ func (c *Config) applyEnv() error {
 }
 
 func (c *Config) applyGatesEnv() error {
+	if err := c.envDuration(&c.Gates.Indexing.QueueTimeout, "GATES_INDEXING_QUEUE_TIMEOUT"); err != nil {
+		return err
+	}
 	for _, item := range []struct {
 		cfg     *GateOperationConfig
 		maxEnv  string
 		timeEnv string
 	}{
 		{&c.Gates.Generation, "GATES_GENERATION_MAX_CONCURRENT", "GATES_GENERATION_QUEUE_TIMEOUT"},
-		{&c.Gates.Indexing, "GATES_INDEXING_MAX_CONCURRENT", "GATES_INDEXING_QUEUE_TIMEOUT"},
-		{&c.Gates.Destructive, "GATES_DESTRUCTIVE_MAX_CONCURRENT", "GATES_DESTRUCTIVE_QUEUE_TIMEOUT"},
+		{&c.Gates.DestructiveOperations, "GATES_DESTRUCTIVE_MAX_CONCURRENT", "GATES_DESTRUCTIVE_QUEUE_TIMEOUT"},
 	} {
 		if err := c.envInt(&item.cfg.MaxConcurrent, item.maxEnv); err != nil {
 			return err
@@ -690,17 +694,14 @@ func (c *Config) applyDefaults() {
 	if c.Gates.Generation.QueueTimeout == 0 {
 		c.Gates.Generation.QueueTimeout = 5 * time.Second
 	}
-	if c.Gates.Indexing.MaxConcurrent == 0 {
-		c.Gates.Indexing.MaxConcurrent = 1
-	}
 	if c.Gates.Indexing.QueueTimeout == 0 {
 		c.Gates.Indexing.QueueTimeout = 5 * time.Second
 	}
-	if c.Gates.Destructive.MaxConcurrent == 0 {
-		c.Gates.Destructive.MaxConcurrent = 1
+	if c.Gates.DestructiveOperations.MaxConcurrent == 0 {
+		c.Gates.DestructiveOperations.MaxConcurrent = 1
 	}
-	if c.Gates.Destructive.QueueTimeout == 0 {
-		c.Gates.Destructive.QueueTimeout = 10 * time.Second
+	if c.Gates.DestructiveOperations.QueueTimeout == 0 {
+		c.Gates.DestructiveOperations.QueueTimeout = 10 * time.Second
 	}
 	if c.Chat.MaxContextTokens <= 0 {
 		c.Chat.MaxContextTokens = 2800
@@ -762,8 +763,8 @@ func (c *Config) Validate() error {
 		if !g.Enabled() {
 			return fmt.Errorf("config: production requires GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI and SESSION_SECRET (at least 32 bytes)")
 		}
-		b := c.Budget
-		if b.DailyCallsPerUser <= 0 || b.MaxRequestMicroUSD <= 0 || b.DailyMicroUSD < b.MaxRequestMicroUSD || strings.TrimSpace(b.Directory) == "" {
+		b := c.AIBudget
+		if b.DailyCallsPerUser <= 0 || b.MaxRequestMicroUSD <= 0 || b.DailyMicroUSD < b.MaxRequestMicroUSD || strings.TrimSpace(b.UsageDirectory) == "" {
 			return fmt.Errorf("config: production requires positive AI_DAILY_CALLS_PER_USER, AI_MAX_REQUEST_MICRO_USD, sufficient AI_DAILY_BUDGET_MICRO_USD and AI_USAGE_DIR")
 		}
 	}
@@ -858,8 +859,7 @@ func (c *Config) Validate() error {
 		cfg  GateOperationConfig
 	}{
 		{"generation", c.Gates.Generation},
-		{"indexing", c.Gates.Indexing},
-		{"destructive", c.Gates.Destructive},
+		{"destructive_operations", c.Gates.DestructiveOperations},
 	} {
 		if item.cfg.MaxConcurrent <= 0 {
 			return fmt.Errorf("config: gates.%s.max_concurrent must be > 0", item.name)
@@ -867,9 +867,9 @@ func (c *Config) Validate() error {
 		if item.cfg.QueueTimeout <= 0 {
 			return fmt.Errorf("config: gates.%s.queue_timeout must be > 0", item.name)
 		}
-		if item.name == "indexing" && item.cfg.MaxConcurrent != 1 {
-			return fmt.Errorf("config: gates.indexing.max_concurrent must be 1 because an indexing pass is single-writer")
-		}
+	}
+	if c.Gates.Indexing.QueueTimeout <= 0 {
+		return fmt.Errorf("config: gates.indexing.queue_timeout must be > 0")
 	}
 
 	if c.Chat.EventBuffer > 16384 {

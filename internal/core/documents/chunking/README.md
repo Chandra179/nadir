@@ -18,9 +18,7 @@ an automatic-mode warning does not become unlabeled manual-mode evidence.
 headings and a label, if present, for persisted citation context. Indexing uses
 the full path only when the same leaf occurs under distinct Markdown parent
 paths. A label under one unique heading uses `leaf > label`; broad document
-titles do not prefix every precise heading. The policy's dated measurements
-and design history are recorded in
-[ADR 0035](../../../../docs/adr/0035-source-scopes-and-local-quality-candidate.md).
+titles do not prefix every precise heading. See [retrieval and caching](../../../../docs/adr/0037-early-sources-and-single-query-embedding.md).
 Use the [evaluator guide](../../../../eval/README.md) for new measurements on the
 current corpus.
 

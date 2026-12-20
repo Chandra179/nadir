@@ -21,8 +21,6 @@ middleware:
 
 documents:
   mode: "upload-only"       # upload-only | mirror; mirror removes missing files under documents.paths
-  paths: []               # upload documents in the dashboard; add source directories for automatic ingestion
-  ignore_patterns: []
 
 ingest:
   max_attempts: 3
@@ -60,7 +58,7 @@ embedder:
   max_input_chars: 8000                            # rune-clamp on dense embed inputs to bound hosted input size (0 = off)
 
 chunker:
-  provider: "recursive"  # recursive | sentence-window (measured 2026-09-27, ADR 0033: recursive stays)
+  provider: "recursive"  # recursive | sentence-window
   chunk_size: 512
   chunk_overlap: 64
   window_size: 3          # sentences before+after each sentence (sentence-window only)
@@ -72,7 +70,7 @@ search:
   max_top_k: 50
   max_chunks_per_file: 3
   fusion:
-    enabled: false # enable only after current Ragas quality evidence supports the candidate policy
+    enabled: false # enable only after current retrieval evidence supports the candidate policy
     rrf_k: 60
     dense_weight: 1.0
     bm25_weight: 1.0
@@ -91,27 +89,20 @@ reranker:
   model: "@cf/baai/bge-reranker-base"
   candidate_mul: 4     # fetch topK*4 candidates before reranking (more headroom for the reranker to reorder)
   request_timeout: 30s
-  adaptive_enabled: false # opt in until release-gated judgments confirm no quality regression
-  adaptive_margin_threshold: 0.01 # rerank when dense/lexical top results disagree or fused top margin is below 1%
 
 # Production requires explicit site-wide and per-call micro-USD values.
-budget:
+ai_budget:
   daily_calls_per_user: 100
-  directory: ".local/usage"
+  usage_directory: ".local/usage"
 
-# Process-local operation gates (bounded, finite queues). Indexing is
-# single-writer; destructive mutations have a separate budget. Documents
-# coordinates reset with indexing; Chat coordinates edits/deletions with its
-# active turns. A request exceeding queue_timeout fails with a capacity error.
-# These limits coordinate one API process only; they are not distributed.
+# Per-process concurrency and slot wait times. Indexing always has one writer.
 gates:
   generation:
     max_concurrent: 2
     queue_timeout: 5s
   indexing:
-    max_concurrent: 1
     queue_timeout: 5s
-  destructive:
+  destructive_operations:
     max_concurrent: 1
     queue_timeout: 10s
 
@@ -124,7 +115,6 @@ enrichment:
     addr: "https://api.groq.com/openai/v1"
     api_key_env: "GROQ_API_KEY"
     model: "qwen/qwen3.8-27b"
-
 
 semantic_cache:
   enabled: true     # set true to enable; requires no extra infra (reuses Qdrant)
@@ -143,7 +133,7 @@ generator:
   context_window_tokens: 4096 # local prompt budget, independent of the hosted model window
 
 chat:
-  adaptive: false # CHAT_ADAPTIVE enables native optional document search for generated turns
+  adaptive: false # CHAT_ADAPTIVE applies to local and signed-in workspaces. Guests always use routing.
   # Chat use-case tuning: prompt assembly and the streaming turn lifecycle.
   max_context_tokens: 1600  # estimated token budget for retrieved chunks
   event_buffer: 4096

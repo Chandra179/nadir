@@ -9,83 +9,16 @@ them.
 
 import asyncio
 from collections import Counter
-import hashlib
 import json
 from pathlib import Path, PurePosixPath
-import re
 
 from eval.api import ApiClient
 from eval.report import now
+from eval.dataset import KINDS, check_sources, corpus_hashes, load_golden, normalize, verify_corpus
 
-KINDS = ("fact", "multi_chunk_same_file", "distractor", "multi_file", "unanswerable")
+
 CUTOFFS = (1, 3, 5, 10)
-MIN_REVIEWED = 30  # below this, a run is a smoke check, not evidence
-ROW_FIELDS = {"id", "kind", "question", "relevant", "reviewed", "distractor_files"}
-
-
-def normalize(text):
-    # The indexer stores Markdown-stripped text, so inline code and emphasis
-    # markers are dropped on both sides before comparing.
-    return re.sub(r"\s+", " ", re.sub(r"[`*]", "", text)).strip()
-
-
-def load_golden(path):
-    path = Path(path).resolve()
-    raw = path.read_bytes()
-    rows = json.loads(raw.decode("utf-8"))
-    if not isinstance(rows, list) or not rows:
-        raise ValueError("golden set must be a nonempty JSON array")
-    ids = set()
-    normalized = []
-    for index, row in enumerate(rows):
-        label = f"golden item {index}"
-        if not isinstance(row, dict) or set(row) - ROW_FIELDS:
-            raise ValueError(f"{label}: expected only {sorted(ROW_FIELDS)}")
-        identifier = row.get("id")
-        if not isinstance(identifier, str) or not identifier.strip() or identifier in ids:
-            raise ValueError(f"{label}: id must be a nonempty unique string")
-        ids.add(identifier)
-        label = f"golden item {identifier}"
-        if row.get("kind") not in KINDS:
-            raise ValueError(f"{label}: kind must be one of {KINDS}")
-        if not isinstance(row.get("question"), str) or not row["question"].strip():
-            raise ValueError(f"{label}: question must be a nonempty string")
-        if not isinstance(row.get("reviewed"), bool):
-            raise ValueError(f"{label}: reviewed must be true or false")
-        relevant = row.get("relevant")
-        if not isinstance(relevant, list):
-            raise ValueError(f"{label}: relevant must be an array")
-        for rel in relevant:
-            if (not isinstance(rel, dict) or set(rel) != {"file", "snippet"}
-                    or not all(isinstance(rel[key], str) and rel[key].strip() for key in rel)):
-                raise ValueError(f"{label}: each relevant entry needs a file and a snippet")
-        if (row["kind"] == "unanswerable") != (not relevant):
-            raise ValueError(f"{label}: only unanswerable items may have an empty relevant list")
-        distractors = row.get("distractor_files", [])
-        if not isinstance(distractors, list) or not all(isinstance(x, str) and x for x in distractors):
-            raise ValueError(f"{label}: distractor_files must be an array of file names")
-        normalized.append({**row, "distractor_files": distractors})
-    return normalized, {"path": str(path), "sha256": hashlib.sha256(raw).hexdigest(),
-                        "bytes": len(raw), "kind": "json"}
-
-
-def check_sources(rows, samples_dir):
-    """Return label problems found by comparing the golden set with source files."""
-    documents = {p.name: normalize(p.read_text(encoding="utf-8")) for p in Path(samples_dir).glob("*.md")}
-    problems = []
-    for row in rows:
-        for rel in row["relevant"]:
-            text = documents.get(rel["file"])
-            if text is None:
-                problems.append(f"{row['id']}: unknown file {rel['file']}")
-                continue
-            count = text.count(normalize(rel["snippet"]))
-            if count != 1:
-                problems.append(f"{row['id']}: snippet occurs {count} times in {rel['file']}: {rel['snippet'][:60]!r}")
-        for name in row["distractor_files"]:
-            if name not in documents:
-                problems.append(f"{row['id']}: unknown distractor file {name}")
-    return problems
+MIN_REVIEWED = 30
 
 
 def ranked(turn):
@@ -105,7 +38,9 @@ def match_rank(results, rel):
     return None
 
 
-def score_question(row, results):
+def score_question(row, results, top_k=10):
+    cutoffs = [k for k in CUTOFFS if k <= top_k]
+    results = results[:top_k]
     files = [PurePosixPath(x["file_path"]).name for x in results]
     per_file = Counter(files)
     entry = {"id": row["id"], "kind": row["kind"], "reviewed": row["reviewed"], "status": "completed",
@@ -118,8 +53,8 @@ def score_question(row, results):
     found = [rank for rank in ranks if rank is not None]
     first = min(found) if found else None
     entry.update(ranks=ranks, first_rank=first,
-                 hit={k: first is not None and first <= k for k in CUTOFFS},
-                 recall={k: sum(rank is not None and rank <= k for rank in ranks) / len(ranks) for k in CUTOFFS})
+                 hit={k: first is not None and first <= k for k in cutoffs},
+                 recall={k: sum(rank is not None and rank <= k for rank in ranks) / len(ranks) for k in cutoffs})
     if row["distractor_files"]:
         distractor = next((i for i, name in enumerate(files, 1) if name in row["distractor_files"]), None)
         entry["distractor_rank"] = distractor
@@ -132,15 +67,16 @@ def mean(values):
     return sum(values) / len(values) if values else None
 
 
-def aggregate(entries):
+def aggregate(entries, top_k=10):
     done = [e for e in entries if e["status"] == "completed"]
     answerable = [e for e in done if "ranks" in e]
     unanswerable = [e for e in done if "ranks" not in e]
     out = {"questions": len(entries), "failed": len(entries) - len(done), "answerable": len(answerable),
            "unanswerable": len(unanswerable)}
+    out["completion_rate"] = len(done) / len(entries) if entries else None
     if answerable:
-        out["hit_rate"] = {str(k): mean(e["hit"][k] for e in answerable) for k in CUTOFFS}
-        out["recall"] = {str(k): mean(e["recall"][k] for e in answerable) for k in CUTOFFS}
+        out["hit_rate"] = {str(k): mean(e["hit"][k] for e in answerable) for k in CUTOFFS if k <= top_k}
+        out["recall"] = {str(k): mean(e["recall"][k] for e in answerable) for k in CUTOFFS if k <= top_k}
         out["mrr"] = mean(1 / e["first_rank"] if e["first_rank"] else 0 for e in answerable)
     distractors = [e for e in answerable if "distractor_first" in e]
     if distractors:
@@ -158,27 +94,21 @@ def aggregate(entries):
 def summarize(entries, top_k):
     reviewed = [e for e in entries if e["reviewed"]]
     reviewed_answerable = sum("ranks" in e for e in reviewed if e["status"] == "completed")
-    return {"top_k": top_k, "overall": aggregate(entries), "reviewed": aggregate(reviewed),
-            "by_kind": {kind: aggregate([e for e in entries if e["kind"] == kind]) for kind in KINDS},
+    return {"top_k": top_k, "overall": aggregate(entries, top_k), "reviewed": aggregate(reviewed, top_k),
+            "by_kind": {kind: aggregate([e for e in entries if e["kind"] == kind], top_k) for kind in KINDS},
             "gate": {"reviewed_answerable": reviewed_answerable, "minimum": MIN_REVIEWED,
-                     "gate_quality": reviewed_answerable >= MIN_REVIEWED}}
-
-
-def inventory_names(provenance):
-    documents = (provenance.get("corpus_inventory") or {}).get("documents") or []
-    return {PurePosixPath(x["file_path"]).name for x in documents if isinstance(x, dict) and "file_path" in x}
+                     "gate_quality": reviewed_answerable >= MIN_REVIEWED and all(e["status"] == "completed" for e in entries)}}
 
 
 async def collect(run, rows, snapshot, host, top_k, timeout, probe_top_k, *, api_factory=ApiClient):
     api = api_factory(host, timeout)
     entries = run.record["results"]["questions"]
     run.record["provenance"]["dataset"] = snapshot
+    run.record["inputs"]["planned"] = len(rows)
     try:
         provenance = await api.provenance()
         run.record["provenance"]["api"] = provenance
-        missing = sorted({rel["file"] for row in rows for rel in row["relevant"]} - inventory_names(provenance))
-        if missing:
-            raise ValueError(f"golden files are not in the indexed corpus: {', '.join(missing)}")
+        verify_corpus(provenance, snapshot["corpus"])
         for row in rows:
             try:
                 async with asyncio.timeout(timeout):
@@ -186,7 +116,7 @@ async def collect(run, rows, snapshot, host, top_k, timeout, probe_top_k, *, api
                         "query": row["question"], "top_k": top_k, "generate": False, "skip_cache": True})
                     if turn.get("from_cache"):
                         raise ValueError("API returned a cache hit despite skip_cache")
-                    entry = score_question(row, ranked(turn))
+                    entry = score_question(row, ranked(turn), top_k)
                     unfound = [rel for rel, rank in zip(row["relevant"], entry.get("ranks", [])) if rank is None]
                     if unfound and probe_top_k > top_k:
                         # Separates "ranked too low" from "never retrieved", which often
@@ -209,12 +139,43 @@ async def collect(run, rows, snapshot, host, top_k, timeout, probe_top_k, *, api
             await api.close()
 
 
-def finish(run, top_k, interrupted):
+def compare(baseline, snapshot, summary):
+    previous = json.loads(Path(baseline).read_text())["runs"][0]
+    prior = previous["provenance"].get("dataset", {})
+    if (previous["run_type"] != "retrieval" or previous["status"] != "completed"
+            or previous["summary"].get("top_k") != summary["top_k"]
+            or any(prior.get(k) != snapshot[k] for k in ("sha256", "corpus"))):
+        raise ValueError("baseline must be a completed retrieval run with identical dataset, corpus and top_k")
+    before, after = previous["summary"]["reviewed"], summary["reviewed"]
+    if not before.get("answerable") or not after.get("answerable"):
+        raise ValueError("comparison needs reviewed answerable questions")
+    delta = {"mrr": after["mrr"] - before["mrr"]}
+    for metric in ("hit_rate", "recall"):
+        for k, value in after[metric].items():
+            delta[f"{metric}@{k}"] = value - before[metric][k]
+    return {"baseline_run": previous["run_id"], "delta": delta,
+            "regressions": [key for key, change in delta.items() if change < 0]}
+
+
+def finish(run, top_k, interrupted, baseline=None):
     entries = run.record["results"]["questions"]
     run.record["summary"] = summarize(entries, top_k)
+    planned = run.record["inputs"].get("planned", len(entries))
+    run.record["summary"]["planned"] = planned
+    run.record["summary"]["pending"] = planned - len(entries)
+    run.record["summary"]["completion_rate"] = sum(e["status"] == "completed" for e in entries) / planned if planned else None
     probed = [e for e in entries if "probe" in e]
     run.record["summary"]["never_retrieved"] = sorted(
         e["id"] for e in probed if any(rank is None for rank in e["probe"]["ranks"]))
+    if interrupted or run.record["errors"] or planned != len(entries):
+        run.record["summary"]["gate"]["gate_quality"] = False
+    elif baseline:
+        try:
+            summary = run.record["summary"]
+            summary["comparison"] = compare(baseline, run.record["provenance"]["dataset"], summary)
+        except (OSError, KeyError, ValueError, IndexError, TypeError, AttributeError) as error:
+            summary["gate"]["gate_quality"] = False
+            run.record["errors"].append(f"invalid baseline: {error}")
     run.finish(interrupted)
 
 
@@ -230,9 +191,9 @@ def run_command(options, run_factory):
         return 1 if problems else 0
     if not options.host:
         raise ValueError("--host is required unless --validate is given")
+    snapshot["corpus"] = corpus_hashes(options.samples_dir)
     inputs = {k: str(v) if isinstance(v, Path) else v for k, v in vars(options).items() if k != "output_dir"}
     run = run_factory("retrieval", inputs, options.output_dir)
-    run.record["provenance"] = {key: run.record["provenance"][key] for key in ("phase", "producer")}
     run.record["provenance"]["scorer"] = {"started_at": now(), "cache": "skipped", "generation": "disabled"}
     run.record["results"] = {"questions": []}
     interrupted = False
@@ -243,9 +204,10 @@ def run_command(options, run_factory):
         run.record["errors"].append("retrieval scoring interrupted")
     except Exception as error:
         run.record["errors"].append(f"{type(error).__name__}: {error}")
-    finish(run, options.top_k, interrupted)
+    finish(run, options.top_k, interrupted, options.baseline)
     summary = run.record["summary"]
-    overall = summary["reviewed" if summary["gate"]["reviewed_answerable"] else "overall"]
-    print(json.dumps({"mrr": overall.get("mrr"), "hit_rate": overall.get("hit_rate"), "gate": summary["gate"],
+    overall = summary["reviewed"]
+    print(json.dumps({"reviewed": overall, "completion_rate": summary["completion_rate"],
+                      "comparison": summary.get("comparison"), "gate": summary["gate"],
                       "errors": len(run.record["errors"])}, indent=2))
     return 130 if interrupted else 1 if run.record["errors"] else 0

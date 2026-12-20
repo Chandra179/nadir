@@ -13,7 +13,7 @@ import (
 )
 
 func TestDailyReservationsPersistAndReset(t *testing.T) {
-	cfg := config.BudgetConfig{Directory: t.TempDir(), DailyCallsPerUser: 2, DailyMicroUSD: 31, MaxRequestMicroUSD: 10}
+	cfg := config.AIBudgetConfig{UsageDirectory: t.TempDir(), DailyCallsPerUser: 2, DailyMicroUSD: 31, MaxRequestMicroUSD: 10}
 	now := time.Date(2026, 1, 1, 23, 59, 0, 0, time.UTC)
 	open := func() *Ledger {
 		l, err := Open(cfg)
@@ -59,7 +59,7 @@ func TestDailyReservationsPersistAndReset(t *testing.T) {
 }
 
 func TestConcurrentReservations(t *testing.T) {
-	l, err := Open(config.BudgetConfig{Directory: t.TempDir(), DailyCallsPerUser: 30, DailyMicroUSD: 51, MaxRequestMicroUSD: 10})
+	l, err := Open(config.AIBudgetConfig{UsageDirectory: t.TempDir(), DailyCallsPerUser: 30, DailyMicroUSD: 51, MaxRequestMicroUSD: 10})
 	if err != nil {
 		t.Fatal(err)
 	}

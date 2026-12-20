@@ -153,7 +153,7 @@ func (d *dependencies) StartTurn(ctx context.Context, req Request) Turn {
 // generator, drains the answer and persists the final turn. The returned error
 // is StartTurn's operation outcome; synchronous failures also fill
 // turn.GenerateError. Failures to start the model are reported by the
-// supervisor as a stream error event (ADR 0037), so the caller can return the
+// supervisor as a stream error event (ADR 0006), so the caller can return the
 // retrieved sources without waiting for the model's first token.
 func (d *dependencies) startGeneration(ctx context.Context, req Request, turn Turn, mutation historyMutation) (Turn, error) {
 	// The generation context is detached from this POST: the request that

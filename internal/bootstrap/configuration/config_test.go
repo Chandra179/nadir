@@ -36,7 +36,7 @@ func TestLoadShippedYAML(t *testing.T) {
 	if cfg.Documents.Mode != DocumentsModeUploadOnly {
 		t.Fatalf("shipped config documents mode = %q, want %q", cfg.Documents.Mode, DocumentsModeUploadOnly)
 	}
-	if len(cfg.Documents.Paths) != 0 {
+	if len(cfg.Documents.Paths) != 0 || len(cfg.Documents.IgnorePatterns) != 0 {
 		t.Fatalf("shipped config must leave source directories opt-in, got %v", cfg.Documents.Paths)
 	}
 	if cfg.Embedder.Model != "@cf/google/embeddinggemma-2" || cfg.Embedder.Dimensions != 768 ||
@@ -47,13 +47,16 @@ func TestLoadShippedYAML(t *testing.T) {
 	if cfg.Search.Fusion.Enabled || cfg.Search.Fusion.RRFK != 60 || cfg.Search.Fusion.DenseWeight != 1 || cfg.Search.Fusion.BM25Weight != 1 {
 		t.Fatalf("shipped config must keep calibrated fusion opt-in with explicit baseline knobs, got %+v", cfg.Search.Fusion)
 	}
-	if cfg.Reranker.AdaptiveEnabled {
+	if cfg.Reranker.AdaptiveEnabled || cfg.Reranker.AdaptiveMarginThreshold != 0.01 {
 		t.Fatal("shipped config must keep adaptive reranking opt-in until release-gated quality evidence exists")
+	}
+	if cfg.AIBudget.DailyCallsPerUser != 100 || cfg.AIBudget.UsageDirectory != ".local/usage" {
+		t.Fatalf("unexpected AI budget defaults: %+v", cfg.AIBudget)
 	}
 	if cfg.History.SessionPageSize != 50 || cfg.History.TurnPageSize != 500 {
 		t.Fatalf("shipped history page sizes = %+v, want 50/500", cfg.History)
 	}
-	if cfg.Gates.Indexing.MaxConcurrent != 1 || cfg.Gates.Destructive.MaxConcurrent != 1 {
+	if cfg.Gates.Indexing.QueueTimeout != 5*time.Second || cfg.Gates.DestructiveOperations.MaxConcurrent != 1 {
 		t.Fatalf("shipped gate budgets = %+v, want explicit process-wide limits", cfg.Gates)
 	}
 }
@@ -85,6 +88,8 @@ func TestApplyEnvOverrides(t *testing.T) {
 	t.Setenv("GENERATOR_REQUEST_TIMEOUT", "90s")
 	t.Setenv("REWRITE_API_KEY_ENV", "CUSTOM_REWRITE_KEY")
 	t.Setenv("HISTORY_SESSION_PAGE_SIZE", "75")
+	t.Setenv("AI_USAGE_DIR", "/var/lib/nadir/usage")
+	t.Setenv("GATES_INDEXING_QUEUE_TIMEOUT", "7s")
 	t.Setenv("GATES_DESTRUCTIVE_MAX_CONCURRENT", "2")
 	t.Setenv("GATES_DESTRUCTIVE_QUEUE_TIMEOUT", "2s")
 
@@ -136,8 +141,11 @@ func TestApplyEnvOverrides(t *testing.T) {
 	if cfg.Generator.RequestTimeout != 90*time.Second || cfg.Rewriter.APIKeyEnv != "CUSTOM_REWRITE_KEY" {
 		t.Fatal("hosted timeout and credential-name overrides were ignored")
 	}
-	if cfg.History.SessionPageSize != 75 || cfg.Gates.Destructive.MaxConcurrent != 2 || cfg.Gates.Destructive.QueueTimeout != 2*time.Second {
-		t.Fatalf("operational overrides = history=%+v gates=%+v", cfg.History, cfg.Gates.Destructive)
+	if cfg.AIBudget.UsageDirectory != "/var/lib/nadir/usage" || cfg.Gates.Indexing.QueueTimeout != 7*time.Second {
+		t.Fatalf("unexpected usage directory or indexing timeout: %q, %s", cfg.AIBudget.UsageDirectory, cfg.Gates.Indexing.QueueTimeout)
+	}
+	if cfg.History.SessionPageSize != 75 || cfg.Gates.DestructiveOperations.MaxConcurrent != 2 || cfg.Gates.DestructiveOperations.QueueTimeout != 2*time.Second {
+		t.Fatalf("operational overrides = history=%+v gates=%+v", cfg.History, cfg.Gates.DestructiveOperations)
 	}
 }
 
@@ -189,6 +197,21 @@ func TestLoadRejectsUnknownYAMLFields(t *testing.T) {
 	}
 	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "unknown_field") {
 		t.Fatalf("Load() error = %v, want unknown field error", err)
+	}
+}
+
+func TestIndexingOnlyAcceptsQueueTimeout(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("gates:\n  indexing:\n    max_concurrent: 2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "max_concurrent") {
+		t.Fatalf("expected unknown indexing concurrency setting, got %v", err)
+	}
+	t.Setenv("QDRANT_URL", "https://qdrant.example")
+	t.Setenv("GATES_INDEXING_QUEUE_TIMEOUT", "-1s")
+	if _, err := Load("config.yaml"); err == nil || !strings.Contains(err.Error(), "gates.indexing.queue_timeout") {
+		t.Fatalf("expected invalid indexing timeout, got %v", err)
 	}
 }
 
@@ -482,7 +505,7 @@ func TestProductionRequiresIdentityAndPricedBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.Production || !cfg.Google.Enabled() || cfg.Gates.Indexing.MaxConcurrent != 1 || cfg.Gates.Generation.MaxConcurrent != 2 || cfg.Budget.DailyCallsPerUser != 100 {
+	if !cfg.Production || !cfg.Google.Enabled() || cfg.Gates.Indexing.QueueTimeout != 5*time.Second || cfg.Gates.Generation.MaxConcurrent != 2 || cfg.AIBudget.DailyCallsPerUser != 100 {
 		t.Fatal("unexpected production defaults")
 	}
 	t.Setenv("AI_MAX_REQUEST_MICRO_USD", "")

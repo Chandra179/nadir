@@ -94,6 +94,10 @@ The [production deployment](deploy/compose/README.md#debian-13-production-deploy
 sets `NADIR_PRODUCTION=true`. The API then requires all four Google login settings and
 the two price settings below. Keep local single-user mode off public routes.
 
+In [config.yaml](internal/bootstrap/configuration/config.yaml), `ai_budget.daily_calls_per_user`
+defaults to 100 and `ai_budget.usage_directory` defaults to `.local/usage`.
+Environment variables override these settings.
+
 | Setting | Meaning |
 |---|---|
 | `AI_DAILY_CALLS_PER_USER` | Maximum provider POSTs per verified account per UTC day, default 100 |
@@ -116,7 +120,12 @@ lookups and job polling use GET and consume no allowance. When exhausted, new
 turns and uploads return HTTP 429 until midnight UTC. In-progress work can end
 early or report a partial result. Viewing existing data and deleting it remain
 available. A generation permit stays occupied through the end of the response
-stream. The API admits one indexing job at a time across all accounts.
+stream.
+
+The `gates` section limits work per API process. `generation` and
+`destructive_operations` each accept `max_concurrent` and `queue_timeout`.
+Go enforces one indexing job across all workspaces. Only
+`gates.indexing.queue_timeout` is configurable (default 5s).
 
 This ceiling limits the API's reserved usage. Actual charges stay below it only
 if the configured price bounds every call. Keep provider-side spending controls
@@ -149,7 +158,7 @@ deletion of copies independently retained by third-party services.
 | PDF parsing (opt-in) | LlamaParse Agentic | `pdf` |
 
 Every role has an explicit endpoint, request timeout, and credential variable
-in [config.yaml](internal/bootstrap/configuration/config.yaml). Ragas has
+in [config.yaml](internal/bootstrap/configuration/config.yaml). The optional Ragas judge has
 independent [configuration and model defaults](eval/README.md).
 
 The shipped API limits retrieved evidence to an estimated 1,600 tokens
@@ -174,8 +183,8 @@ optional enrichment use Qwen to reserve all 128 completion tokens for text.
    uploaded originals or recover missing source files.
 3. Compare `GET /api/v1/documents` with the old inventory and run representative
    retrieval questions. With the optional features enabled, check a scanned PDF,
-   a reranked query, and a streamed answer with a follow-up. Run a small
-   [Ragas evaluation](eval/README.md) with an independent reviewed dataset.
+   a reranked query, and a streamed answer with a follow-up. Run the
+   [retrieval checks](eval/README.md) against a matching reviewed corpus.
 4. Switch traffic after those checks pass. Point the cutover deployment at the
    verified document and cache collections and the production history collection.
    Keep the old collections during verification. If production history is in a
@@ -189,8 +198,8 @@ configured document collection and compare retrieval before switching.
 
 Uploads are the default. To ingest source directories at startup, set
 `DOCUMENTS_PATHS` in `.env` as a comma-separated list of absolute paths, or
-edit [config.yaml](internal/bootstrap/configuration/config.yaml) →
-`documents.paths` to enable directory ingestion:
+add `documents.paths` to [config.yaml](internal/bootstrap/configuration/config.yaml).
+Optional `documents.ignore_patterns` excludes matching files. Both lists default to empty.
 
 ```yaml
 documents:

@@ -7,6 +7,10 @@ from pathlib import Path
 import time
 from urllib.parse import quote
 
+import httpx
+
+from eval.dataset import corpus_hashes, verify_corpus
+
 
 def cases():
     with Path(__file__).with_name("routing_cases.tsv").open(encoding="utf8") as f:
@@ -17,30 +21,44 @@ def score(rows):
     def ratio(n, d):
         return n / d if d else None
 
-    tp = fp = tn = fn = errors = 0
-    missing, citations = [], []
+    tp = fp = tn = fn = errors = required = correct = 0
+    missing, citations, tasks = [], [], []
     for row in rows:
+        expected = row["mode"] == "document"
+        required += expected
         if "error" in row:
             errors += 1
+            tasks.append(False)
             continue
-        expected = row["mode"] == "document"
-        observed = row["observed"] in ("document", "no_match")
-        tp += expected and observed
-        fn += expected and not observed
-        fp += not expected and observed
-        tn += not expected and not observed
+        tasks.append(row.get("task_success") if row.get("answer", "").strip() else False)
+        mode = row["observed"]
+        searched = mode in ("document", "no_match")
+        tp += expected and searched
+        fn += expected and not searched
+        fp += not expected and searched
+        tn += not expected and not searched
+        correct += mode == row["mode"]
         if row["category"] == "missing":
-            missing.append(row.get("abstained"))
+            missing.append(row.get("abstained") if row.get("answer", "").strip() else False)
         elif expected:
-            citations.append(row.get("citations_correct"))
+            evidence = mode == "document" and row.get("answer") and row.get("citations")
+            citations.append(row.get("citations_correct") if evidence else False)
+
+    def reviewed(values):
+        if any(v is not None and type(v) is not bool for v in values):
+            raise ValueError("review labels must be true, false or null")
+        return ratio(values.count(True), len(values) - values.count(None))
+
     return {
-        "tp": tp, "fp": fp, "tn": tn, "fn": fn, "errors": errors,
+        "questions": len(rows), "errors": errors, "completion_rate": ratio(len(rows) - errors, len(rows)),
+        "tp": tp, "fp": fp, "tn": tn, "fn": fn,
         "precision": ratio(tp, tp + fp), "recall": ratio(tp, tp + fn),
-        "f2": ratio(5 * tp, 5 * tp + 4 * fn + fp),
-        "unnecessary_retrieval": ratio(fp, fp + tn),
-        "mode_accuracy": ratio(sum(r.get("observed") == r["mode"] for r in rows), len(rows)),
-        "abstention": ratio(missing.count(True), len(missing) - missing.count(None)),
-        "citation_correctness": ratio(citations.count(True), len(citations) - citations.count(None)),
+        "required_search_success": ratio(tp, required),
+        "unnecessary_retrieval": ratio(fp, fp + tn), "mode_accuracy": ratio(correct, len(rows)),
+        "task_success": reviewed(tasks), "tasks_unreviewed": tasks.count(None),
+        "abstention": reviewed(missing), "citation_correctness": reviewed(citations),
+        "abstention_reviewed": len(missing) - missing.count(None),
+        "citations_reviewed": len(citations) - citations.count(None),
         "unreviewed": missing.count(None) + citations.count(None),
     }
 
@@ -63,10 +81,7 @@ async def collect(args):
     try:
         provenance = await client.provenance()
         empty = args.workspace == "empty"
-        inventory = provenance["corpus_inventory"]
-        expected = set() if empty else {"atlas.md", "orbit.md"}
-        if {item["file_path"] for item in inventory["documents"]} != expected:
-            raise ValueError("Use a dedicated empty index or the two routing fixtures")
+        verify_corpus(provenance, {} if empty else corpus_hashes(Path(__file__).with_name("routing_corpus")))
         rows = []
         for case in cases():
             if (case["category"] == "empty") != empty:
@@ -82,13 +97,13 @@ async def collect(args):
                 turn, answer = await client.turn(case["query"], 5, session_id=session, allow_empty=True)
                 # Legacy generated turns in these fixtures always search.
                 mode = turn.get("answer_mode") or ("document" if turn["count"] else "no_match")
-                row.update(observed=mode, answer=answer, citations=turn.get("citations", []),
+                row.update(observed=mode, answer=answer, task_success=None, citations=turn.get("citations", []),
                            latency_ms=round(1000 * (time.monotonic() - start), 2))
                 if case["category"] == "missing":
                     row["abstained"] = None
                 elif case["mode"] == "document":
                     row["citations_correct"] = None
-            except (CollectionError, TimeoutError) as error:
+            except (CollectionError, TimeoutError, httpx.HTTPError) as error:
                 row["error"] = str(error)
             finally:
                 errors = await client.cleanup()

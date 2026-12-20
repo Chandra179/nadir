@@ -35,19 +35,17 @@ curl -X POST localhost:8100/api/v1/documents
 curl -X POST localhost:8100/api/v1/turns -H 'content-type: application/json' -d '{"query":"What are the main ideas in the uploaded document?","generate":false}'
 curl -X POST localhost:8100/api/v1/documents/reset                    # safely reset the Document collection
 
-# Draft dataset: generate → review before evaluating the indexed corpus
-make eval-generate ARGS="--documents eval/samples --size 2"
-.local/eval/venv/bin/python -m eval validate --dataset /absolute/path/reviewed/questions.json
-
-# Ragas quality evaluation: collect → score (separate API index and explicit judge)
-make eval ARGS="--host http://127.0.0.1:8200 --dataset /absolute/path/questions.json"
+# Use isolated staging collections indexed with eval/samples.
+make eval ARGS="--validate"                       # offline evidence checks
+make eval ARGS="--host http://127.0.0.1:8200"    # retrieval only
+make eval-ragas ARGS="--host http://127.0.0.1:8200"  # optional answer judge
 ```
 
 ## Architecture
 
 `cmd/api` is the backend entrypoint. `internal/bootstrap` loads configuration
 and wires the process. `internal/edge/http` maps the versioned JSON/SSE API with
-`net/http`. Python `eval/` evaluates the public API using Ragas; `benchmark/`
+`net/http`. Python `eval/` evaluates the public API with optional Ragas scoring; `benchmark/`
 uses Locust for performance.
 
 ```
@@ -69,7 +67,7 @@ GET  /api/v1/health → liveness; GET /api/v1/ready → dependency readiness
 - `internal/providers/` implements OpenAI-compatible chat, Workers AI, LlamaParse, and Qdrant.
 - `internal/bootstrap/gates/` owns process-local operation gates for indexing
   and destructive operations plus bounded background jobs.
-- Root `eval/` owns Ragas draft generation, capture, scoring and shared report helpers; it does not import application internals.
+- Root `eval/` owns reviewed fixtures, retrieval and routing checks, capture, optional Ragas scoring and shared reports. It uses the public API.
 
 The React dashboard lives in `web/dashboard`. Compose and local startup both
 use `cmd/api` and the same hosted inference configuration.
@@ -117,4 +115,6 @@ logs; this endpoint is diagnostic telemetry, not a distributed metrics store.
 | Contextual retrieval | `enrichment.contextual.enabled` or `CONTEXTUAL_ENABLED=true` (off by default) | Groq chat; reindex after enabling |
 | PDF document intake | `pdf.enabled` or `PDF_ENABLED=true` (off by default) | LlamaParse Agentic and `LLAMA_CLOUD_API_KEY`; files are converted before indexing |
 
-The `gates` section configures `internal/bootstrap/gates` process-wide finite queues for indexing (single-writer) and destructive operations. These budgets coordinate one API process only; they do not make Chat, Indexing, or model serving distributed-safe.
+The `gates` section sets process-local generation and destructive operation limits.
+Go enforces one indexing writer across workspaces. Only `gates.indexing.queue_timeout`
+is configurable for indexing. Production usage limits and storage live under `ai_budget`.

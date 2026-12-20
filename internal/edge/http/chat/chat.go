@@ -1,7 +1,7 @@
 // Package chat is the HTTP transport for the chat turn lifecycle: start a
 // turn (POST /api/v1/turns), observe its event stream (SSE), cancel it.
 // It parses requests and maps domain results to JSON — generation ownership,
-// persistence and cancellation semantics live in internal/conversation/chat
+// persistence and cancellation semantics live in internal/core/conversation/chat
 // (ADR 0006).
 package chat
 

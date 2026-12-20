@@ -31,9 +31,9 @@ type OperationConfig struct {
 
 // Config defines every process-wide gate budget.
 type Config struct {
-	Indexing    OperationConfig
-	Destructive OperationConfig
-	Recorder    *observability.Recorder
+	IndexingQueueTimeout time.Duration
+	Destructive          OperationConfig
+	Recorder             *observability.Recorder
 }
 
 type operationStats struct {
@@ -59,7 +59,9 @@ type Controller struct {
 // defaults for direct package tests.
 func New(cfg Config) *Controller {
 	configs := map[Operation]OperationConfig{
-		Indexing: cfg.Indexing, Destructive: cfg.Destructive,
+		// All workspaces share a single writer for document publication.
+		Indexing:    {MaxConcurrent: 1, QueueTimeout: cfg.IndexingQueueTimeout},
+		Destructive: cfg.Destructive,
 	}
 	c := &Controller{gates: make(map[Operation]*Gate), stats: make(map[Operation]*operationStats)}
 	for operation, operationConfig := range configs {

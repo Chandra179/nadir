@@ -1,5 +1,6 @@
 """Actual framework metrics with deterministic OpenAI-compatible responses."""
 
+from importlib.util import find_spec
 import json
 import math
 import os
@@ -8,9 +9,10 @@ from unittest.mock import patch
 
 import httpx
 
-from eval.judge import JudgeConfig, METRICS, RagasJudge
+from eval.judge import CONTEXT_METRICS, JudgeConfig, METRICS, RagasJudge
 
 
+@unittest.skipUnless(find_spec("ragas"), "optional Ragas integration")
 class RagasTests(unittest.IsolatedAsyncioTestCase):
     async def test_four_metrics_via_configured_hosted_endpoint(self):
         requests = []
@@ -45,7 +47,7 @@ class RagasTests(unittest.IsolatedAsyncioTestCase):
             judge = RagasJudge(JudgeConfig("https://judge.example/custom/v1", "selected-judge", "EVAL_TEST_KEY", reasoning_effort="none"),
                                transport=httpx.MockTransport(handler))
             try:
-                scores = {name: await judge.score(name, sample) for name in METRICS}
+                scores = {name: await judge.score(name, sample) for name in METRICS + CONTEXT_METRICS}
             finally:
                 await judge.close()
         self.assertEqual(scores["faithfulness"], 1)

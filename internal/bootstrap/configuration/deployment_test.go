@@ -27,9 +27,14 @@ func TestComposeRunsOnlyTheAPI(t *testing.T) {
 	if !exists || len(compose.Services) != 1 || len(app.DependsOn) != 0 || len(app.Volumes) != 0 || len(compose.Volumes) != 0 {
 		t.Fatalf("expected only the API without local storage: %+v", compose)
 	}
+	for _, name := range []string{"DOCUMENTS_PATHS", "DOCUMENTS_MODE", "DOCUMENTS_IGNORE_PATTERNS"} {
+		if _, exists := app.Environment[name]; exists {
+			t.Errorf("upload-only Compose should omit %s", name)
+		}
+	}
 	for _, name := range []string{"QDRANT_URL", "QDRANT_API_KEY", "QDRANT_COLLECTION", "GROQ_API_KEY", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "LLAMA_CLOUD_API_KEY",
 		"GENERATOR_ADDR", "EMBEDDER_ADDR", "RERANKER_ENABLED", "CONTEXTUAL_ENABLED", "PDF_ENABLED",
-		"HISTORY_COLLECTION", "SEMANTIC_CACHE_COLLECTION", "DOCUMENTS_MODE", "QDRANT_HNSW_EF"} {
+		"HISTORY_COLLECTION", "SEMANTIC_CACHE_COLLECTION", "QDRANT_HNSW_EF"} {
 		if want := "${" + name + ":-}"; app.Environment[name] != want {
 			t.Errorf("Compose must pass through %s and let YAML supply defaults", name)
 		}

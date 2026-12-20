@@ -95,6 +95,14 @@ class RunnerTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(FileExistsError):
             Run("score", {}, self.root / "score1")
 
+    async def test_corpus_mismatch_stops_answer_collection(self):
+        from eval.dataset import GOLDEN
+        run = Run("collect", {}, self.root / "collect")
+        with self.assertRaisesRegex(ValueError, "inventory"):
+            await collect(run, GOLDEN, "http://unused", api_factory=FakeApi)
+        self.assertEqual(run.record["summary"]["completion_rate"], 0)
+        self.assertEqual(run.record["summary"]["collected"], 0)
+
     async def test_partial_collect_and_repetitions(self):
         self.inputs("good", "fail")
         run = Run("run", {}, self.root / "run")
@@ -104,6 +112,10 @@ class RunnerTests(unittest.IsolatedAsyncioTestCase):
         run.finish()
         self.assertEqual(run.record["status"], "failed")
         self.assertEqual(run.record["summary"]["scored_samples"], 2)
+        summary = run.record["summary"]
+        self.assertEqual(summary["completion_rate"], .5)
+        self.assertEqual(summary["fully_scored"], 2)
+        self.assertEqual(summary["metrics"]["faithfulness"]["coverage"], .5)
         self.assertTrue(FakeApi.instances[-1].cleaned)
 
     async def test_judge_that_is_the_answer_model_is_flagged_not_failed(self):
@@ -142,6 +154,13 @@ class RunnerTests(unittest.IsolatedAsyncioTestCase):
                 expected = "undefined" if query == "question" else "failed"
                 for metric in METRICS:
                     self.assertEqual(run.record["results"]["samples"][0]["metrics"][metric]["status"], expected)
+
+    async def test_context_metrics_are_opt_in(self):
+        _, capture = await self.capture("question")
+        for enabled in [False, True]:
+            run = Run("score", {}, self.root / str(enabled))
+            await score(run, capture, self.config, judge_factory=FakeJudge, context_metrics=enabled)
+            self.assertEqual("context_recall" in run.record["summary"]["metrics"], enabled)
 
     async def test_empty_contexts_do_not_invent_scores(self):
         _, capture = await self.capture("question")
@@ -188,6 +207,12 @@ class InputTests(unittest.TestCase):
             path.write_text(json.dumps([good]))
             self.assertEqual(load_dataset(path)[0]["id"], "sample-1")
 
+    def test_missing_optional_dependency_stops_before_collection(self):
+        with patch("eval.judge.find_spec", return_value=None), contextlib.redirect_stderr(io.StringIO()) as errors:
+            with self.assertRaises(SystemExit):
+                main(["run", "--host", "http://unused"])
+            self.assertIn("requirements-ragas.lock", errors.getvalue())
+
     def test_judge_credentials_and_endpoint(self):
         with patch.dict(os.environ, {"JUDGE_TEST_KEY": "private"}):
             config = JudgeConfig("https://host/v1", "explicit", "JUDGE_TEST_KEY")
@@ -204,6 +229,7 @@ class InputTests(unittest.TestCase):
             config.validate()
         self.assertEqual(config.provenance()["reasoning_effort"], "low")
 
+    @patch("eval.__main__.require_ragas", lambda: None)
     def test_cli_judge_failure_and_interruption_exit_codes(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

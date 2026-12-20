@@ -11,8 +11,8 @@ import sys
 import uuid
 
 from eval.api import ApiClient, contexts
-from eval.dataset import dataset_snapshot, load_capture
-from eval.judge import METRICS, RagasJudge, answering_model, same_model
+from eval.dataset import SAMPLES, dataset_snapshot, load_capture, verify_corpus
+from eval.judge import CONTEXT_METRICS, METRICS, RagasJudge, answering_model, same_model
 from eval.report import artifact, atomic_json, git_metadata, now, write_report
 
 
@@ -24,7 +24,7 @@ class Run:
         revision, dirty = git_metadata()
         self.record = {"run_id": uuid.uuid4().hex, "run_type": phase, "status": "interrupted",
                        "started_at": now(), "ended_at": None, "git_revision": revision,
-                       "inputs": inputs, "provenance": {"framework": "ragas", "framework_version": "0.4.3",
+                       "inputs": inputs, "provenance": {
                            "phase": phase, "producer": {"entrypoint": "python -m eval", "working_tree_dirty": dirty}},
                        "summary": {}, "results": {"samples": []}, "errors": [], "artifacts": []}
         self.save()
@@ -39,17 +39,19 @@ class Run:
         self.save()
 
 
-async def collect(run, dataset, host, top_k=5, timeout=120, repetitions=1, *, api_factory=ApiClient):
+async def collect(run, dataset, host, top_k=5, timeout=120, repetitions=1, *, samples_dir=SAMPLES, api_factory=ApiClient):
     capture = {"schema_version": 1, "producer": "nadir-eval", "created_at": now(),
                "provenance": {}, "samples": []}
     path = run.path / "capture.json"
-    samples, dataset_info = dataset_snapshot(dataset)
+    samples, dataset_info = dataset_snapshot(dataset, samples_dir)
     api = api_factory(host, timeout)
     try:
         capture["provenance"] = {"dataset": dataset_info, "api": await api.provenance(),
-                                 "top_k": top_k, "repetitions": repetitions,
+                                 "top_k": top_k, "repetitions": repetitions, "planned": len(samples) * repetitions,
                                  "workflow_timeout_seconds": timeout, "git_revision": run.record["git_revision"]}
         run.record["provenance"].update(capture["provenance"])
+        if "corpus" in dataset_info:
+            verify_corpus(capture["provenance"]["api"], dataset_info["corpus"])
         for repetition in range(1, repetitions + 1):
             for sample in samples:
                 row = {**sample, "sample_id": f"{sample['id']}:{repetition}", "repetition": repetition,
@@ -75,11 +77,18 @@ async def collect(run, dataset, host, top_k=5, timeout=120, repetitions=1, *, ap
             await api.close()
             atomic_json(path, capture)
             run.record["artifacts"].append(artifact(path, run.path))
-            run.record["summary"]["collected"] = sum(x["status"] == "completed" for x in capture["samples"])
-            run.record["summary"]["collection_failed"] = sum(x["status"] != "completed" for x in capture["samples"])
+            collection_summary(run, capture, len(samples) * repetitions)
             run.record["results"]["capture"] = str(path.resolve())
             run.save()
     return path
+
+
+def collection_summary(run, capture, planned):
+    completed = sum(row["status"] == "completed" for row in capture["samples"])
+    run.record["summary"].update(planned=planned, collected=completed,
+                                 collection_failed=len(capture["samples"]) - completed,
+                                 pending=planned - len(capture["samples"]),
+                                 completion_rate=completed / planned if planned else None)
 
 
 def save_scores(run):
@@ -92,25 +101,38 @@ def save_scores(run):
             for metric, score in sample["metrics"].items():
                 writer.writerow({"sample_id": sample["sample_id"], "metric": metric, **score})
     summary = {}
-    for metric in METRICS:
+    planned = run.record["summary"]["planned"]
+    metrics = run.record["provenance"]["metrics"]
+    for metric in metrics:
         scores = [x["metrics"][metric] for x in run.record["results"]["samples"] if metric in x["metrics"]]
         values = [x["value"] for x in scores if x["status"] == "scored"]
         summary[metric] = {"mean": sum(values) / len(values) if values else None, "scored": len(values),
+                           "coverage": len(values) / planned if planned else None,
                            "undefined": sum(x["status"] == "undefined" for x in scores),
                            "failed": sum(x["status"] == "failed" for x in scores),
                            "pending": len(run.record["results"]["samples"]) - len(scores)}
     run.record["summary"]["metrics"] = summary
+    run.record["summary"]["fully_scored"] = sum(
+        all(row["metrics"].get(m, {}).get("status") == "scored" for m in metrics)
+        for row in run.record["results"]["samples"])
     run.record["summary"]["scored_samples"] = sum(any(s["status"] == "scored" for s in x["metrics"].values())
                                                   for x in run.record["results"]["samples"])
     run.record["artifacts"] = [a for a in run.record["artifacts"] if a["path"] != "scores.csv"] + [artifact(path, run.path)]
     run.save()
 
 
-async def score(run, path, config, *, judge_factory=RagasJudge):
+async def score(run, path, config, *, judge_factory=RagasJudge, context_metrics=False):
     capture = load_capture(path)
+    collection_summary(run, capture, capture["provenance"].get("planned", len(capture["samples"])))
+    if run.record["summary"]["pending"]:
+        run.record["errors"].append("incomplete capture")
+    metrics = METRICS + CONTEXT_METRICS if context_metrics else METRICS
+    run.record["provenance"]["metrics"] = metrics
+    if judge_factory is RagasJudge:
+        run.record["provenance"]["installed_ragas"] = importlib.metadata.version("ragas")
     original_hash = hashlib.sha256(Path(path).read_bytes()).hexdigest()
     run.record["provenance"].update(judge=config.provenance(), capture=artifact(path),
-                                    collection=capture["provenance"], installed_ragas=importlib.metadata.version("ragas"))
+                                    collection=capture["provenance"])
     # A model grading its own answers tends to rate its own style highly, so say
     # so in the report and on the console. This is a caution, not a failure.
     answerer = answering_model(capture["provenance"])
@@ -126,7 +148,7 @@ async def score(run, path, config, *, judge_factory=RagasJudge):
     try:
         judge = judge_factory(config)
         for row in run.record["results"]["samples"]:
-            for name in METRICS:
+            for name in metrics:
                 result = {"value": None, "status": "undefined", "reason": None}
                 contexts_key = "admitted_contexts" if name == "faithfulness" else "retrieved_contexts"
                 if name != "factual_correctness" and not any(x.strip() for x in row[contexts_key]):

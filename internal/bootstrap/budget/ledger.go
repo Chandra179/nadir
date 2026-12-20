@@ -36,16 +36,16 @@ type snapshot struct {
 // Ledger is shared by every workspace in the single API replica.
 type Ledger struct {
 	mu    sync.Mutex
-	cfg   config.BudgetConfig
+	cfg   config.AIBudgetConfig
 	now   func() time.Time
 	state snapshot
 }
 
-func Open(cfg config.BudgetConfig) (*Ledger, error) {
-	if cfg.DailyCallsPerUser <= 0 || cfg.MaxRequestMicroUSD <= 0 || cfg.DailyMicroUSD < cfg.MaxRequestMicroUSD || cfg.Directory == "" {
+func Open(cfg config.AIBudgetConfig) (*Ledger, error) {
+	if cfg.DailyCallsPerUser <= 0 || cfg.MaxRequestMicroUSD <= 0 || cfg.DailyMicroUSD < cfg.MaxRequestMicroUSD || cfg.UsageDirectory == "" {
 		return nil, errors.New("invalid AI budget")
 	}
-	if err := os.MkdirAll(cfg.Directory, 0700); err != nil {
+	if err := os.MkdirAll(cfg.UsageDirectory, 0700); err != nil {
 		return nil, err
 	}
 	l := &Ledger{cfg: cfg, now: time.Now}
@@ -70,7 +70,7 @@ func Open(cfg config.BudgetConfig) (*Ledger, error) {
 	return l, nil
 }
 
-func (l *Ledger) path() string { return filepath.Join(l.cfg.Directory, "usage.json") }
+func (l *Ledger) path() string { return filepath.Join(l.cfg.UsageDirectory, "usage.json") }
 
 // Check permits an early HTTP 429. Reserve repeats this check atomically per POST.
 func (l *Ledger) Check(ctx context.Context) error   { return l.charge(ctx, false) }
@@ -113,7 +113,7 @@ func (l *Ledger) charge(ctx context.Context, reserve bool) error {
 }
 
 func (l *Ledger) persist() error {
-	f, err := os.CreateTemp(l.cfg.Directory, ".usage-*")
+	f, err := os.CreateTemp(l.cfg.UsageDirectory, ".usage-*")
 	if err != nil {
 		return err
 	}
@@ -131,7 +131,7 @@ func (l *Ledger) persist() error {
 	if err = os.Rename(f.Name(), l.path()); err != nil {
 		return err
 	}
-	dir, err := os.Open(l.cfg.Directory)
+	dir, err := os.Open(l.cfg.UsageDirectory)
 	if err != nil {
 		return err
 	}

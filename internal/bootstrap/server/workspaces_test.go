@@ -136,7 +136,7 @@ func TestPrivateWorkspaceCollectionScope(t *testing.T) {
 }
 
 func TestVerifiedAccountBudgetAllowsReadsAfterExhaustion(t *testing.T) {
-	ledger, err := budget.Open(config.BudgetConfig{Directory: t.TempDir(), DailyCallsPerUser: 1, DailyMicroUSD: 10, MaxRequestMicroUSD: 1})
+	ledger, err := budget.Open(config.AIBudgetConfig{UsageDirectory: t.TempDir(), DailyCallsPerUser: 1, DailyMicroUSD: 10, MaxRequestMicroUSD: 1})
 	require.NoError(t, err)
 	private := newPrivateWorkspaces(func(_ context.Context, assertion string) (string, error) {
 		if assertion == "new-alice-token" {

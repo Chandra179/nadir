@@ -98,7 +98,7 @@ func NewDependencies(cfg *config.Config, log *slog.Logger) (*Runtime, error) {
 			return nil, errors.New("production requires Google login")
 		}
 		var err error
-		ledger, err = budget.Open(cfg.Budget)
+		ledger, err = budget.Open(cfg.AIBudget)
 		if err != nil {
 			return nil, fmt.Errorf("AI budget: %w", err)
 		}
@@ -116,13 +116,10 @@ func NewDependencies(cfg *config.Config, log *slog.Logger) (*Runtime, error) {
 	}
 	telemetry := observability.NewRecorder()
 	operationGates := gates.New(gates.Config{
-		Indexing: gates.OperationConfig{
-			MaxConcurrent: cfg.Gates.Indexing.MaxConcurrent,
-			QueueTimeout:  cfg.Gates.Indexing.QueueTimeout,
-		},
+		IndexingQueueTimeout: cfg.Gates.Indexing.QueueTimeout,
 		Destructive: gates.OperationConfig{
-			MaxConcurrent: cfg.Gates.Destructive.MaxConcurrent,
-			QueueTimeout:  cfg.Gates.Destructive.QueueTimeout,
+			MaxConcurrent: cfg.Gates.DestructiveOperations.MaxConcurrent,
+			QueueTimeout:  cfg.Gates.DestructiveOperations.QueueTimeout,
 		},
 		Recorder: telemetry,
 	})

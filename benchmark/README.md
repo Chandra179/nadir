@@ -158,12 +158,9 @@ tar -xzf .local/benchmark-migration/2026-10-05-144042/before-migration.tar.gz \
   -C /tmp/nadir-tool-restore scripts/RETIRED_FILE.py
 ```
 
-Local backups are not distributed with Git. The
-[evaluator guide](../eval/README.md#retired-assets-and-recovery) records
-recovery information for the retired historical evaluation data and calibration
-tool. Retrieval/answer quality checks use the [Ragas evaluator](../eval/README.md);
-manual usefulness review remains in [TODO](../TODO.md). Use the
+Local backups are not distributed with Git. See the [evaluation guide](../eval/README.md)
+for retrieval and answer checks. The manual usefulness review remains in [TODO](../TODO.md). Use the
 [host startup instructions](../README.md#run-it-linux-or-macos) or the
 [Compose guide](../deploy/compose/README.md) to start the API under test.
 
-See [adaptive chat evaluation](../docs/adaptive-chat.md) for the general and empty workloads, process sampling and paired routing tests.
+See [adaptive chat evaluation](../eval/routing.md) for the general and empty workloads, process sampling and paired routing tests.

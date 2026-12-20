@@ -8,12 +8,12 @@ Change here for user-visible Chat behavior or lifecycle invariants. Use
 `retrieval/` for ranking and `edge/http/chat/` for wire mapping. Verify
 with `go test -race ./internal/core/conversation/chat`.
 
-`StartTurn` returns once retrieval and prompt assembly finish. The supervisor
+On the default path, `StartTurn` returns once retrieval and prompt assembly finish. The supervisor
 goroutine then calls the hosted model. The client receives sources and the
 stream URL before the first token. A failure to start the model therefore arrives as
 a stream error event (and is persisted as the turn's `GenerateError`), not in
 the POST response; a cancel or shutdown during the dial ends the turn without a
-provider error. See ADR 0037.
+provider error. See [streaming](../../../../docs/adr/0006-chat-streams-over-domain-owned-event-log.md) and [adaptive chat](../../../../docs/adr/0039-adaptive-chat.md).
 
 `interface.go` contains the public `Chat` contract; the history persistence
 seam is private in `private_interfaces.go`.

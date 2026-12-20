@@ -7,7 +7,7 @@ import unittest
 import httpx
 
 from eval.api import ApiClient
-from eval.retrieval import (CUTOFFS, aggregate, check_sources, collect, finish, load_golden, match_rank,
+from eval.retrieval import (CUTOFFS, aggregate, check_sources, collect, compare, finish, load_golden, match_rank,
                             normalize, ranked, run_command, score_question, summarize)
 from eval.runner import Run
 
@@ -79,6 +79,23 @@ class ScoringTests(unittest.TestCase):
         self.assertTrue(only["distractor_first"])
         self.assertIsNone(score_question(golden, [chunk("a.md", "alpha beta")])["distractor_rank"])
 
+    def test_cutoffs_and_baseline(self):
+        snapshot = {"sha256": "dataset", "corpus": {"a.md": "sha"}}
+        before = summarize([score_question(row(), [chunk("a.md", "alpha beta")], 5)], 5)
+        after = summarize([score_question(row(), [], 5)], 5)
+        self.assertNotIn("10", after["overall"]["recall"])
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "report.json"
+            path.write_text(json.dumps({"runs": [{"run_id": "id", "run_type": "retrieval",
+                "status": "completed", "provenance": {"dataset": snapshot}, "summary": before}]}))
+            result = compare(path, snapshot, after)
+            self.assertEqual(result["delta"]["mrr"], -1)
+            self.assertIn("recall@5", result["regressions"])
+            with self.assertRaises(ValueError):
+                compare(path, {**snapshot, "corpus": {"a.md": "changed"}}, after)
+            with self.assertRaises(ValueError):
+                compare(path, snapshot, {**after, "top_k": 3})
+
     def test_aggregate_arithmetic(self):
         entries = [
             score_question(row("a"), [chunk("a.md", "alpha beta")]),                       # rank 1
@@ -98,6 +115,7 @@ class ScoringTests(unittest.TestCase):
         totals = aggregate([score_question(row("a"), [chunk("a.md", "alpha beta")]), failed])
         self.assertEqual((totals["questions"], totals["failed"], totals["answerable"]), (2, 1, 1))
         self.assertEqual(totals["mrr"], 1)
+        self.assertEqual(totals["completion_rate"], .5)
 
     def test_summary_gate_needs_enough_reviewed_answerable_items(self):
         entries = [score_question(row(f"q{i}", reviewed=i < 29), [chunk("a.md", "alpha beta")]) for i in range(40)]
@@ -147,7 +165,7 @@ class GoldenFileTests(unittest.TestCase):
         self.assertFalse([p for p in problems if p.startswith("ok:")])
 
     def test_shipped_golden_set_matches_the_sample_corpus(self):
-        rows, snapshot = load_golden(ROOT / "eval/golden/retrieval.json")
+        rows, snapshot = load_golden(ROOT / "eval/golden/questions.json")
         self.assertEqual(check_sources(rows, ROOT / "eval/samples"), [])
         self.assertEqual(len(snapshot["sha256"]), 64)
         kinds = {r["kind"] for r in rows}
@@ -155,6 +173,8 @@ class GoldenFileTests(unittest.TestCase):
 
 
 class CollectionTests(unittest.IsolatedAsyncioTestCase):
+    snapshot = {"sha256": "abc", "corpus": {"a.md": "x", "b.md": "x"}}
+
     def api(self, answers, *, inventory=("a.md", "b.md"), cached=False):
         requests = []
         deleted = []
@@ -197,7 +217,7 @@ class CollectionTests(unittest.IsolatedAsyncioTestCase):
                 row("none", "unanswerable", relevant=[], question="late")]
         with tempfile.TemporaryDirectory() as directory:
             run = self.run_for(directory)
-            await collect(run, rows, {"sha256": "abc"}, "http://nadir", 10, 5, 50, api_factory=factory)
+            await collect(run, rows, self.snapshot, "http://nadir", 10, 5, 50, api_factory=factory)
             finish(run, 10, False)
             report = json.loads((run.path / "report.json").read_text())
         for body in requests:
@@ -213,13 +233,13 @@ class CollectionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(record["summary"]["never_retrieved"], [])
         self.assertEqual(record["summary"]["overall"]["answerable"], 2)
         self.assertEqual(len(deleted), 4)                                    # every created session removed
-        self.assertEqual(record["provenance"]["dataset"], {"sha256": "abc"})
+        self.assertEqual(record["provenance"]["dataset"], self.snapshot)
 
     async def test_label_never_retrieved_even_when_probed_is_reported(self):
         factory, _, _ = self.api(lambda body: [chunk("b.md", "noise", rank=1)])
         with tempfile.TemporaryDirectory() as directory:
             run = self.run_for(directory)
-            await collect(run, [row("ghost")], {}, "http://nadir", 10, 5, 50, api_factory=factory)
+            await collect(run, [row("ghost")], self.snapshot, "http://nadir", 10, 5, 50, api_factory=factory)
             finish(run, 10, False)
         self.assertEqual(run.record["summary"]["never_retrieved"], ["ghost"])
 
@@ -227,7 +247,7 @@ class CollectionTests(unittest.IsolatedAsyncioTestCase):
         factory, _, _ = self.api(lambda body: 500 if body["query"] == "bad" else [chunk("a.md", "alpha beta", rank=1)])
         with tempfile.TemporaryDirectory() as directory:
             run = self.run_for(directory)
-            await collect(run, [row("bad", question="bad"), row("good", question="good")], {}, "http://nadir", 10, 5, 0,
+            await collect(run, [row("bad", question="bad"), row("good", question="good")], self.snapshot, "http://nadir", 10, 5, 0,
                           api_factory=factory)
             finish(run, 10, False)
         self.assertEqual(run.record["status"], "failed")
@@ -238,21 +258,29 @@ class CollectionTests(unittest.IsolatedAsyncioTestCase):
         factory, requests, _ = self.api(lambda body: [], inventory=("b.md",))
         with tempfile.TemporaryDirectory() as directory:
             run = self.run_for(directory)
-            with self.assertRaisesRegex(ValueError, "a.md"):
-                await collect(run, [row()], {}, "http://nadir", 10, 5, 50, api_factory=factory)
+            with self.assertRaisesRegex(ValueError, "indexed corpus"):
+                await collect(run, [row()], self.snapshot, "http://nadir", 10, 5, 50, api_factory=factory)
         self.assertEqual(requests, [])
+
+    async def test_stale_source_stops_run(self):
+        factory, requests, _ = self.api(lambda body: [], inventory=("a.md",))
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                await collect(self.run_for(directory), [row()], {"corpus": {"a.md": "different"}},
+                              "http://nadir", 5, 5, 0, api_factory=factory)
+        self.assertFalse(requests)
 
     async def test_cache_hit_is_an_error_not_a_score(self):
         factory, _, _ = self.api(lambda body: [chunk("a.md", "alpha beta", rank=1)], cached=True)
         with tempfile.TemporaryDirectory() as directory:
             run = self.run_for(directory)
-            await collect(run, [row()], {}, "http://nadir", 10, 5, 0, api_factory=factory)
+            await collect(run, [row()], self.snapshot, "http://nadir", 10, 5, 0, api_factory=factory)
         self.assertEqual(run.record["results"]["questions"][0]["status"], "failed")
 
 
 class CommandTests(unittest.TestCase):
     def options(self, **overrides):
-        values = dict(golden=ROOT / "eval/golden/retrieval.json", samples_dir=ROOT / "eval/samples", validate=True,
+        values = dict(golden=ROOT / "eval/golden/questions.json", samples_dir=ROOT / "eval/samples", validate=True,
                       host=None, top_k=10, probe_top_k=50, timeout=5, output_dir=None)
         return types.SimpleNamespace(**{**values, **overrides})
 
