@@ -1,8 +1,0 @@
-[Unit]
-Description=Deploy the latest published Nadir main revision
-
-[Service]
-Type=oneshot
-WorkingDirectory=%h/work/nadir
-ExecStart=%h/work/nadir/deploy/compose/auto-update
-TimeoutStartSec=30min

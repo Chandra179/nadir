@@ -130,34 +130,14 @@ sharing Compose config output, which contains interpolated credentials.
 
 ### Automatic VPS updates
 
-After the first working deployment, run this once as the same rootless
-deployment user. Use a clean checkout on main, persistent GHCR login as above,
-noninteractive Git read access and a lingering systemd user manager.
-Only enable this for a trusted repository. Protect main and restrict GHCR
-write access because published revisions can run code as the deployment user.
+GitHub Actions deploys tested images on pushes to main over Tailscale and
+restricted OpenSSH. Protect main and restrict GHCR write access. Keep a
+clean main checkout, persistent GHCR login, noninteractive Git read access
+and a lingering systemd user manager. Disable any legacy updater with
+`systemctl --user disable --now nadir-update.timer` before switching.
+Wait for any active update to finish. Keep the application service enabled.
 
-```sh
-cd ~/work/nadir
-git pull --ff-only
-deploy/compose/enable-updates
-```
-
-The timer checks the current main tip every two minutes. It waits for both
-commit-tagged images and checks their revision labels before fast-forwarding
-and running the installer. A missing image while CI is running will be retried.
-If main advances again, intermediate commits can be skipped. A failed build
-leaves the running version in place. Updates interrupt active chats.
-
-The installer checks readiness and attempts to restore the previous image
-pair on activation failure when both old containers were available. This
-does not revert the checkout, configuration or data. After an installer
-failure, the timer skips that revision to avoid repeated outages. After
-fixing the cause, retry with `deploy/compose/install-service` or push a new
-revision. Re-run `enable-updates` after changes to the timer or updater unit.
-
-```sh
-systemctl --user list-timers nadir-update.timer
-journalctl --user -u nadir-update.service -n 50
-# Pause future checks before manual maintenance. Let any active update finish.
-systemctl --user disable --now nadir-update.timer
-```
+Updates may interrupt active chats. If activation fails the installer attempts
+to restore both previous images when available. This does not restore the
+checkout, configuration or data. After correcting the cause, use the checks
+workflow on main with `redeploy` to retry an already published pair.
