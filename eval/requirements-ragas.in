@@ -4,5 +4,6 @@ openai==2.29.0
 # Ragas 0.4.4 imports the legacy ChatVertexAI module.
 langchain-community==0.3.31
 
-# Exclude releases affected by PYSEC-2026-4404.
-orjson<3.12
+# These releases use meteorjson instead of the affected orjson builds.
+langgraph-sdk==0.4.16
+langsmith==0.16.12

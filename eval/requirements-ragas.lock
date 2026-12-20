@@ -41,12 +41,13 @@ langchain-protocol==0.0.19
 langgraph==1.2.13
 langgraph-checkpoint==4.2.0
 langgraph-prebuilt==1.1.0
-langgraph-sdk==0.4.6
-langsmith==0.14.4
+langgraph-sdk==0.4.16
+langsmith==0.16.12
 markdown-it-py==4.2.0
 markupsafe==3.0.4
 marshmallow==3.26.2
 mdurl==0.1.2
+meteorjson==3.13.0
 multidict==6.9.1
 multiprocess==0.70.19
 mypy-extensions==1.1.0
@@ -54,7 +55,6 @@ nest-asyncio==1.6.0
 networkx==3.7
 numpy==2.5.3
 openai==2.29.0
-orjson==3.11.9
 ormsgpack==1.12.2
 packaging==26.3
 pandas==3.0.6
