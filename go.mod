@@ -1,6 +1,6 @@
 module nadir
 
-go 1.27.0
+go 1.27.5
 
 require (
 	github.com/cenkalti/backoff/v4 v4.3.0

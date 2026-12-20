@@ -13,7 +13,7 @@ click==8.5.0
 dataclasses-json==0.6.7
 datasets==5.1.0
 dill==0.4.1
-diskcache==5.6.3
+diskcache==5.6.4
 distro==1.9.0
 docstring-parser==0.18.0
 filelock==4.3.0
@@ -54,7 +54,7 @@ nest-asyncio==1.6.0
 networkx==3.7
 numpy==2.5.3
 openai==2.29.0
-orjson==3.12.0
+orjson==3.11.9
 ormsgpack==1.12.2
 packaging==26.3
 pandas==3.0.6
@@ -68,7 +68,7 @@ pygments==2.21.0
 python-dateutil==2.9.0.post0
 python-dotenv==1.2.4
 pyyaml==6.0.3
-ragas==0.4.3
+ragas==0.4.4
 regex==2026.9.29
 requests==2.34.2
 requests-toolbelt==1.0.0
