@@ -80,7 +80,8 @@ func TestGoogleSignIn(t *testing.T) {
 	require.Negative(t, res.Cookies()[0].MaxAge)
 	session := res.Cookies()[1]
 	require.Equal(t, sessionCookie, session.Name)
-	require.True(t, session.HttpOnly && session.Secure && session.MaxAge > 0)
+	require.True(t, session.HttpOnly && session.Secure)
+	require.Equal(t, 30*24*60*60, session.MaxAge)
 	require.Equal(t, 204, request("GET", "/api/v1/sessions", session).StatusCode)
 	status := request("GET", sessionPath, session)
 	body, err := io.ReadAll(status.Body)

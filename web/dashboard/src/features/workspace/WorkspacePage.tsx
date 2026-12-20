@@ -25,7 +25,7 @@ function messageFrom(cause: unknown, fallback: string): string {
 
 const mobileQuery = "(max-width: 880px)";
 
-export default function WorkspacePage({ google = false }: { google?: boolean }) {
+export default function WorkspacePage({ google = false, guest = false }: { google?: boolean; guest?: boolean }) {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [activeSessionID, setActiveSessionID] = useState<string | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -140,11 +140,11 @@ export default function WorkspacePage({ google = false }: { google?: boolean }) 
       setTurns(detail.turns.map(withSequence));
       setEditSequence(null);
       setEditQuery("");
-      window.history.pushState({}, "", `/sessions/${encodeURIComponent(id)}`);
+      if (!guest) window.history.pushState({}, "", `/sessions/${encodeURIComponent(id)}`);
     } catch (cause) {
       setError(messageFrom(cause, "Could not load conversation"));
     }
-  }, [closeStream]);
+  }, [closeStream, guest]);
 
   const newChat = useCallback(() => {
     closeStream();
@@ -157,11 +157,12 @@ export default function WorkspacePage({ google = false }: { google?: boolean }) 
     setAttachments([]);
     setError(null);
     setSidebarOpen(false);
-    window.history.pushState({}, "", "/");
-  }, [closeStream]);
+    if (!guest) window.history.pushState({}, "", "/");
+  }, [closeStream, guest]);
 
   useEffect(() => {
     void refreshSessions();
+    if (guest) return;
     const id = window.location.pathname.match(/^\/sessions\/([^/]+)$/)?.[1];
     if (id) void selectSession(decodeURIComponent(id));
 
@@ -172,7 +173,7 @@ export default function WorkspacePage({ google = false }: { google?: boolean }) 
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [newChat, refreshSessions, selectSession]);
+  }, [guest, newChat, refreshSessions, selectSession]);
 
   const submit = useCallback(async (requestedQuery = query, requestedEditSequence: number | null = editSequence) => {
     const text = requestedQuery.trim();
@@ -213,7 +214,7 @@ export default function WorkspacePage({ google = false }: { google?: boolean }) 
       const nextSessionID = turn.session_id || activeSessionID;
       if (nextSessionID && nextSessionID !== activeSessionID) {
         setActiveSessionID(nextSessionID);
-        window.history.pushState({}, "", `/sessions/${encodeURIComponent(nextSessionID)}`);
+        if (!guest) window.history.pushState({}, "", `/sessions/${encodeURIComponent(nextSessionID)}`);
       }
       if (!editing) setAttachments([]);
       setPendingTurn(null);
@@ -229,7 +230,7 @@ export default function WorkspacePage({ google = false }: { google?: boolean }) 
       setBusy(false);
       setError(messageFrom(cause, "Could not start turn"));
     }
-  }, [activeSessionID, attachments, blocked, busy, editSequence, query, refreshSessions, startStream, turns]);
+  }, [activeSessionID, attachments, blocked, busy, editSequence, guest, query, refreshSessions, startStream, turns]);
 
   const upload = useCallback(async (files: File[], replace?: string) => {
     const batch = Symbol();
@@ -346,6 +347,12 @@ export default function WorkspacePage({ google = false }: { google?: boolean }) 
       {documentsOpen && <DocumentPanel revision={documentRevision} onClose={() => setDocumentsOpen(false)} />}
 
       <main className={`flex flex-col min-w-0 min-h-0 flex-1 overflow-y-auto ${mobile ? "pt-14" : ""} ${empty ? "pb-8 justify-center-safe" : ""}`}>
+        {guest && (
+          <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3 text-xs text-muted">
+            <span>Guest · Files and chats clear on refresh or after 15 minutes idle.</span>
+            <a className="shrink-0 font-medium text-accent-dark underline" href="/">End guest session</a>
+          </div>
+        )}
         <div id="reader" ref={readerRef} className={empty ? "shrink-0" : "flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain"}>
           <div id="reader-inner" className="mx-auto max-w-[768px] px-5 md:px-6 pt-8 pb-4">
             {error && <div className="feedback feedback-err mb-4" role="alert">{error}</div>}

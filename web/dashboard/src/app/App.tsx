@@ -1,16 +1,43 @@
 import NadirMark from "../components/NadirMark";
 import { useEffect, useState } from "react";
 import WorkspacePage from "../features/workspace/WorkspacePage";
-import { request, streamURL } from "../lib/http";
+import { closeGuest, openGuest, request, streamURL } from "../lib/http";
 
-type Session = { google: boolean; authenticated: boolean };
+type Session = { guest?: boolean; google: boolean; authenticated: boolean };
 
 export default function App() {
   const [session, setSession] = useState<Session | "failed" | null>(null);
 
+  const [opening, setOpening] = useState(false);
+  const [error, setError] = useState("");
+
+  async function startGuest() {
+    setOpening(true);
+    setError("");
+    try {
+      await openGuest();
+      setSession({ guest: true, authenticated: false, google: true });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not open a guest workspace.");
+    } finally {
+      setOpening(false);
+    }
+  }
+
   useEffect(() => {
     const controller = new AbortController();
-    const expired = () => setSession({ google: true, authenticated: false });
+    const expired = () => {
+      closeGuest();
+      setSession({ google: true, authenticated: false });
+    };
+    const hide = () => {
+      closeGuest();
+    };
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) window.location.reload();
+    };
+    window.addEventListener("pagehide", hide);
+    window.addEventListener("pageshow", restore);
     window.addEventListener("nadir:signed-out", expired);
     void request<Session>("/api/v1/auth/session", { signal: controller.signal })
       .then((status) => {
@@ -21,12 +48,14 @@ export default function App() {
       });
     return () => {
       controller.abort();
+      window.removeEventListener("pagehide", hide);
+      window.removeEventListener("pageshow", restore);
       window.removeEventListener("nadir:signed-out", expired);
     };
   }, []);
 
-  if (session && session !== "failed" && (!session.google || session.authenticated)) {
-    return <WorkspacePage google={session.google} />;
+  if (session && session !== "failed" && (session.guest || !session.google || session.authenticated)) {
+    return <WorkspacePage google={session.google && !session.guest} guest={session.guest} />;
   }
 
   return (
@@ -46,6 +75,12 @@ export default function App() {
             <a href={streamURL("/api/v1/auth/google")} className="mt-6 inline-block rounded-lg bg-accent-dark px-6 py-3 text-sm font-medium text-white hover:bg-accent-dark">
               Sign in with Google
             </a>
+            <button type="button" disabled={opening} onClick={() => void startGuest()}
+              className="mx-auto mt-3 block rounded-lg border border-line px-6 py-3 text-sm font-medium hover:bg-wash disabled:opacity-60">
+              {opening ? "Opening…" : "Continue as guest"}
+            </button>
+            <p className="mt-3 text-xs text-muted">Guest files and chats clear on refresh, when you leave, or after 15 minutes of inactivity. AI providers process your content.</p>
+            {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
           </>
         )}
       </section>

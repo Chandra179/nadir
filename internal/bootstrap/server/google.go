@@ -115,7 +115,7 @@ func (g *googleLogin) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	raw, _ := token.Extra("id_token").(string)
 	subject, err := g.googleSubject(ctx, raw, flow.ID)
-	if err != nil || g.issue(w, sessionCookie, jwt.Claims{Subject: subject}, 12*time.Hour) != nil {
+	if err != nil || g.issue(w, sessionCookie, jwt.Claims{Subject: subject}, 30*24*time.Hour) != nil {
 		fail()
 		return
 	}

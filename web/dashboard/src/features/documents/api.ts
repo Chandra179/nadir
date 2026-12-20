@@ -1,4 +1,4 @@
-import { readResponse, request, streamURL } from "../../lib/http";
+import { guestHeaders, readResponse, request, streamURL } from "../../lib/http";
 import type { DocumentsResponse, IngestResponse } from "../../lib/api-contract";
 
 export function listDocuments(): Promise<DocumentsResponse> {
@@ -24,6 +24,7 @@ export function ingestDocuments(files: File[], onProgress: (percent: number) => 
       resolve(readResponse<IngestResponse>(new Response(xhr.responseText, { status: xhr.status })));
     };
     xhr.open("POST", streamURL("/api/v1/documents"));
+    for (const [name, value] of Object.entries(guestHeaders())) xhr.setRequestHeader(name, value);
     xhr.send(form);
   });
 }

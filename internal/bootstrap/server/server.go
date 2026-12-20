@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"nadir/internal/core/conversation/rewriting"
 	"nadir/internal/edge/http"
 	"nadir/internal/providers/chatcompletion"
+	"nadir/internal/providers/memory"
 	qdranthistory "nadir/internal/providers/qdrant/history"
 
 	"log/slog"
@@ -107,8 +109,21 @@ func Server(ctx context.Context, cfg *config.Config) error {
 			return newWorkspace(ctx, &userCfg, graph, gen, rewriter, ready, true, log)
 		}, log)
 		private.issuer, private.ledger = googleIssuer, graph.Budget
-		handler = login.handler(private)
-		drain = private.drain
+		guests := newGuests(graph.Budget, func(ctx context.Context) (workspace, error) {
+			guest := *cfg
+			guest.Documents.Paths = nil
+			guest.Documents.Mode = config.DocumentsModeUploadOnly
+			guest.Ingest.MaxUploadBytes = min(guest.Ingest.MaxUploadBytes, 4<<20)
+			guest.Ingest.MaxFileBytes = min(guest.Ingest.MaxFileBytes, 4<<20)
+			guest.Ingest.MaxChunksPerFile = min(guest.Ingest.MaxChunksPerFile, 256)
+			guest.Ingest.Workers = 1
+			guest.Chat.MaxRetainedTurns = min(guest.Chat.MaxRetainedTurns, 4)
+			guest.Enrichment.Contextual.Enabled = false
+			quiet := slog.New(slog.DiscardHandler)
+			return serveWorkspace(ctx, &guest, graph, gen, rewriter, ready, true, quiet, graph.NewGuestWorkspace(&guest, quiet), &memory.History{})
+		})
+		handler = login.handler(guests.wrap(private))
+		drain = func(ctx context.Context) error { return errors.Join(guests.drain(ctx), private.drain(ctx)) }
 	} else {
 		local, err := newWorkspace(startupCtx, cfg, graph, gen, rewriter, ready, false, log)
 		if err != nil {
@@ -147,6 +162,10 @@ func newWorkspace(ctx context.Context, cfg *config.Config, graph *runtime.Runtim
 	if err != nil {
 		return workspace{}, fmt.Errorf("workspace storage: %w", err)
 	}
+	return serveWorkspace(ctx, cfg, graph, gen, rewriter, ready, private, log, storage, nil)
+}
+func serveWorkspace(ctx context.Context, cfg *config.Config, graph *runtime.Runtime, gen generation.Generator,
+	rewriter rewriting.Rewriter, ready func(context.Context) api.ReadinessReport, private bool, log *slog.Logger, storage *runtime.Workspace, guest *memory.History) (workspace, error) {
 	chatConfig := chat.DependenciesConfig{
 		Adaptive: cfg.Chat.Adaptive, HasDocuments: storage.HasDocuments,
 		Searcher:             storage.Searcher,
@@ -185,7 +204,10 @@ func newWorkspace(ctx context.Context, cfg *config.Config, graph *runtime.Runtim
 		Log:                     log,
 	}
 
-	if cfg.History.Enabled {
+	if guest != nil {
+		chatConfig.History = guest
+		apiConfig.History = guest
+	} else if cfg.History.Enabled {
 		h, err := qdranthistory.NewDependencies(qdranthistory.DependenciesConfig{
 			Clients:      graph.Clients,
 			Collection:   cfg.History.Collection,

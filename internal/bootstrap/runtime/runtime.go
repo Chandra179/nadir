@@ -21,6 +21,7 @@ import (
 	"nadir/internal/providers/chatcompletion"
 	"nadir/internal/providers/cloudflare"
 	"nadir/internal/providers/cloudhttp"
+	"nadir/internal/providers/memory"
 	qdrantcache "nadir/internal/providers/qdrant/cache"
 	qdrantstore "nadir/internal/providers/qdrant/documents"
 	"nadir/internal/providers/qdrant/shared"
@@ -226,6 +227,26 @@ func (rt *Runtime) NewWorkspace(ctx context.Context, cfg *config.Config, log *sl
 		}
 	}
 
+	return rt.connect(cfg, log, store, semanticCache), nil
+}
+
+type documentStore interface {
+	GetAllFileSHAs(context.Context) (map[string]string, error)
+	HasDocuments(context.Context) (bool, error)
+	DeleteAll(context.Context) error
+	DeleteDocument(context.Context, string) error
+	ReplaceDocument(context.Context, string, string, []indexing.IndexedChunk) error
+	HybridSearch(context.Context, []float32, string, int, *search.Filter) (search.HybridSearchResult, error)
+	KeywordSearch(context.Context, string, int, *search.Filter) ([]search.SearchCandidate, error)
+}
+
+// NewGuestWorkspace deliberately skips all collection and cache initialization.
+func (rt *Runtime) NewGuestWorkspace(cfg *config.Config, log *slog.Logger) *Workspace {
+	return rt.connect(cfg, log, &memory.Documents{}, nil)
+}
+
+func (rt *Runtime) connect(cfg *config.Config, log *slog.Logger, store documentStore, semanticCache cache.SemanticCache) *Workspace {
+	emb := rt.embedder
 	searchConfig := search.DependenciesConfig{
 		Embedder:                emb,
 		Store:                   store,
@@ -298,7 +319,7 @@ func (rt *Runtime) NewWorkspace(ctx context.Context, cfg *config.Config, log *sl
 		Searcher: searcher, Ingest: ingestService, Reset: ingestService.DeleteAll,
 		HasDocuments:     store.HasDocuments,
 		DocumentVersions: store.GetAllFileSHAs,
-	}, nil
+	}
 }
 
 func qdrantClientConfig(cfg config.QdrantConfig) (*qdrant.Config, error) {

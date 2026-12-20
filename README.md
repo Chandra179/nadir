@@ -56,9 +56,21 @@ The dashboard checks `GET /api/v1/auth/session` and starts login at
 `GET /api/v1/auth/google`. The API checks state, PKCE and Google's signed
 ID token, including the nonce and verified email. Any verified account
 permitted by the Google OAuth app can sign in. Set the app's audience and
-test users accordingly. A signed, HTTP-only cookie lasts 12 hours.
+test users accordingly. A signed, HTTP-only cookie lasts 30 days from sign-in. Existing cookies keep their original expiry.
 Settings → Sign out posts to `/api/v1/auth/logout` and clears this browser's
 cookie. Rotating the session secret invalidates all sessions.
+
+**Continue as guest** opens a temporary workspace without Google sign-in.
+The page holds a random access key in memory and sends it in X-Nadir-Guest.
+Refresh or exit discards the key and requests cleanup. Abandoned workspaces
+expire after 15 minutes without API activity. Guest documents, embeddings and
+chats stay in server RAM and skip Qdrant and semantic caching. Hosted AI
+providers still process content as described below. Aggregate usage accounting
+and operational logs remain enabled. Guest data does not transfer on sign-in.
+
+Up to 16 guests can work concurrently. Each workspace allows 20 turn requests,
+five uploads (4 MiB per request), 16 files and 256 chunks. Guests share one
+daily AI allowance under the existing production budget.
 
 Workspace keys use Google's issuer and stable subject. Collections from a
 previous identity provider remain separate and are not automatically migrated.

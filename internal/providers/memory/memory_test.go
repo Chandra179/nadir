@@ -1,0 +1,57 @@
+package memory
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	"nadir/internal/core/conversation/history"
+	"nadir/internal/core/documents/indexing"
+	"nadir/internal/core/retrieval/search"
+)
+
+func TestGuestDocuments(t *testing.T) {
+	ctx := t.Context()
+	var a, b Documents
+	require.NoError(t, a.ReplaceDocument(ctx, "notes", "abc", []indexing.IndexedChunk{{Vector: []float32{1, 0}, Text: "river"}}))
+	require.NoError(t, a.ReplaceDocument(ctx, "other", "xyz", []indexing.IndexedChunk{{Vector: []float32{0, 1}, Text: "forest"}}))
+	results, err := a.HybridSearch(ctx, []float32{1, 0}, "river", 1, nil)
+	require.NoError(t, err)
+	require.Len(t, results.Fused, 1)
+	require.Equal(t, "notes", results.Fused[0].FilePath)
+	hits, err := a.KeywordSearch(ctx, "river", 5, &search.Filter{AttachedFiles: []string{"other"}})
+	require.NoError(t, err)
+	require.Empty(t, hits)
+	files, err := b.GetAllFileSHAs(ctx)
+	require.NoError(t, err)
+	require.Empty(t, files)
+	require.Error(t, a.ReplaceDocument(ctx, "notes", "new", make([]indexing.IndexedChunk, 257)))
+	files, err = a.GetAllFileSHAs(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "abc", files["notes"])
+	require.NoError(t, a.DeleteAll(ctx))
+	has, err := a.HasDocuments(ctx)
+	require.NoError(t, err)
+	require.False(t, has)
+}
+
+func TestGuestChats(t *testing.T) {
+	ctx := t.Context()
+	var a, b History
+	s, err := a.CreateSession(ctx, "hello")
+	require.NoError(t, err)
+	require.NoError(t, a.AppendTurn(ctx, s.ID, history.Turn{Query: "q", Answer: "a"}, ""))
+	turns, err := a.ListTurns(ctx, s.ID)
+	require.NoError(t, err)
+	require.Len(t, turns, 1)
+	require.Equal(t, "a", turns[0].Answer)
+	_, err = b.GetSession(ctx, s.ID)
+	require.Error(t, err)
+	require.NoError(t, a.TruncateSession(ctx, s.ID, 0))
+	sessions, err := a.ListSessions(ctx, 10)
+	require.NoError(t, err)
+	require.Len(t, sessions, 1)
+	require.Zero(t, sessions[0].TurnCount)
+	require.NoError(t, a.DeleteAllSessions(ctx))
+	_, err = a.GetSession(ctx, s.ID)
+	require.Error(t, err)
+}
