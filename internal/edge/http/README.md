@@ -1,9 +1,16 @@
-# HTTP transport
+# HTTP API
 
-Maps versioned JSON and SSE requests to bounded-context capabilities and maps
-results to HTTP status and response contracts. It owns routes and wire
-translation, not indexing, ranking, Chat lifecycle, or provider behavior.
+[router.go](router.go) registers the `/api/v1` routes. Handlers translate
+requests and results between HTTP and the core packages.
 
-Change here for top-level routes, status mapping, or shared HTTP dependency
-wiring. Use child folders for feature-specific mappings. Verify the HTTP unit
-and end-to-end tests.
+| Route | Handler |
+| --- | --- |
+| `/documents`, `/documents/reset` | [Inventory](documents.go), [upload and directory import](ingest.go), [reset](reset.go) |
+| `/turns`, `/turns/{id}/events`, `/turns/{id}/cancel` | [Start a turn](chat/turn.go), [stream events and cancel](chat/stream.go) |
+| `/sessions`, `/sessions/{id}` | [List, read and delete sessions](history/sessions.go) |
+| `/health`, `/ready` | [Liveness](router.go), [dependency checks](health.go) |
+
+Live and saved turns share [one JSON format](contract/turn.go).
+The dashboard defines the matching [TypeScript types](../../../web/dashboard/src/lib/api-contract.ts).
+
+Run `go test ./internal/edge/http/...` from the repository root.

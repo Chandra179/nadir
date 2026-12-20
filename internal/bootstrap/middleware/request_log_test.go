@@ -12,14 +12,13 @@ import (
 func TestRequestLogUsesRoutePatternAndOmitsQuery(t *testing.T) {
 	var output bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&output, nil))
-	deps := NewDependencies(DependenciesConfig{Logger: log})
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/turns/{id}/events", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	request := httptest.NewRequest("GET", "/api/v1/turns/private-id/events?token=secret", nil)
 	response := httptest.NewRecorder()
-	deps.RequestLog(mux).ServeHTTP(response, request)
+	RequestLog(log)(mux).ServeHTTP(response, request)
 	var record map[string]any
 	if err := json.Unmarshal(output.Bytes(), &record); err != nil {
 		t.Fatal(err)

@@ -15,9 +15,6 @@ import (
 	historyapi "nadir/internal/edge/http/history"
 )
 
-// defaultTopK backs the configured default when config leaves it unset.
-const defaultTopK = 8
-
 // DependenciesConfig groups everything needed to construct the API
 // dependencies.
 type DependenciesConfig struct {
@@ -30,10 +27,7 @@ type DependenciesConfig struct {
 	HistorySessionPageSize int
 	// Chat runs the chat use-case for the chat UI: start turn, subscribe to
 	// its event stream, cancel it.
-	Chat chat.Chat
-	// TopK is the configured default result count; requests and the
-	// composer fall back to it (then to defaultTopK). Resolved once here so
-	// handlers never re-apply the fallback.
+	Chat                    chat.Chat
 	TopK                    int
 	MaxTopK                 int
 	DocumentsPaths          []string
@@ -54,7 +48,6 @@ type dependencies struct {
 	documentVersions        func(context.Context) (map[string]string, error)
 	importMu                sync.RWMutex
 	lastImport              *importSummary
-	topK                    int
 	documentsPaths          []string
 	documentsIgnorePatterns []string
 	documentsMode           string
@@ -75,14 +68,6 @@ func NewDependencies(cfg DependenciesConfig) *dependencies {
 	if log == nil {
 		log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	topK := cfg.TopK
-	if topK <= 0 {
-		topK = defaultTopK
-	}
-	maxTopK := cfg.MaxTopK
-	if maxTopK <= 0 {
-		maxTopK = 50
-	}
 	readinessTimeout := cfg.ReadinessTimeout
 	if readinessTimeout <= 0 {
 		readinessTimeout = readinessTimeoutDefault
@@ -91,7 +76,6 @@ func NewDependencies(cfg DependenciesConfig) *dependencies {
 		ingest:                  cfg.Ingest,
 		reset:                   cfg.Reset,
 		documentVersions:        cfg.DocumentVersions,
-		topK:                    topK,
 		documentsPaths:          cfg.DocumentsPaths,
 		documentsIgnorePatterns: cfg.DocumentsIgnorePatterns,
 		documentsMode:           cfg.DocumentsMode,
@@ -101,8 +85,8 @@ func NewDependencies(cfg DependenciesConfig) *dependencies {
 		uploadReadTimeout:       cfg.UploadReadTimeout,
 		readiness:               cfg.Readiness,
 		readinessTimeout:        readinessTimeout,
-		turns:                   chatapi.NewDependencies(chatapi.DependenciesConfig{Chat: cfg.Chat, TopK: topK, MaxTopK: maxTopK}),
-		hist:                    historyapi.NewDependencies(historyapi.DependenciesConfig{History: cfg.History, Chat: cfg.Chat, SessionPageSize: cfg.HistorySessionPageSize, Log: log}),
+		turns:                   chatapi.NewHandlers(chatapi.Config{Chat: cfg.Chat, TopK: cfg.TopK, MaxTopK: cfg.MaxTopK}),
+		hist:                    historyapi.NewHandlers(historyapi.Config{History: cfg.History, Chat: cfg.Chat, SessionPageSize: cfg.HistorySessionPageSize, Log: log}),
 		log:                     log,
 	}
 }

@@ -1,4 +1,4 @@
-package runtime
+package server
 
 import (
 	"context"
@@ -23,7 +23,7 @@ func (intakeStore) DeleteDocument(context.Context, string) error {
 	return errors.New("unexpected deletion")
 }
 
-func TestDisabledPDFIntakeSurvivesPDFImportAtRuntimeCompositionSeam(t *testing.T) {
+func TestDisabledPDFIntakeRejectsPDF(t *testing.T) {
 	converter := documentIntake(config.PDFConfig{Enabled: false}, cloudhttp.Policy{})
 	if converter != nil {
 		t.Fatal("disabled PDF intake became a non-nil interface; a PDF upload would panic in its worker")

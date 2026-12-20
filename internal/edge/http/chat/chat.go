@@ -5,9 +5,14 @@
 // (ADR 0006).
 package chat
 
-import (
-	"nadir/internal/core/conversation/chat"
-)
+import "nadir/internal/core/conversation/chat"
+
+// Config groups the chat transport dependencies.
+type Config struct {
+	Chat    chat.Chat
+	TopK    int
+	MaxTopK int
+}
 
 // Handlers serves the turn lifecycle endpoints.
 type Handlers struct {
@@ -16,11 +21,13 @@ type Handlers struct {
 	maxTopK int
 }
 
-// NewDependencies builds the turn handlers.
-func NewDependencies(cfg DependenciesConfig) *Handlers {
-	maxTopK := cfg.MaxTopK
-	if maxTopK <= 0 {
-		maxTopK = 50
+// NewHandlers builds the turn handlers.
+func NewHandlers(cfg Config) *Handlers {
+	if cfg.TopK <= 0 {
+		cfg.TopK = 8
 	}
-	return &Handlers{chat: cfg.Chat, topK: cfg.TopK, maxTopK: maxTopK}
+	if cfg.MaxTopK <= 0 {
+		cfg.MaxTopK = 50
+	}
+	return &Handlers{chat: cfg.Chat, topK: cfg.TopK, maxTopK: cfg.MaxTopK}
 }

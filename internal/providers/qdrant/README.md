@@ -1,30 +1,16 @@
-# Qdrant Adapters
+# Qdrant
 
-Qdrant persistence is split by owning data lifecycle. The children translate
-Qdrant gRPC and payloads, while the calling bounded context decides what a
-Document, Session, cache entry, or reset means.
+The API connects over TLS gRPC on port 6334 by default. Use a Database API key.
+Document and cache collection names depend on the embedding model, dimensions and prefixes.
 
-Hosted Qdrant stores document vectors and application state. The runtime
-connects using TLS gRPC and the Database API key. Nadir computes its
-keyword representation separately from hosted dense embeddings. The runtime
-scopes document and cache collection names to the embedding contract. History
-keeps its own collection and adopts the existing placeholder vector size.
+| Package | Responsibility |
+| --- | --- |
+| `documents` | Store versioned chunks, run dense and keyword searches, manage reset aliases |
+| `cache` | Store query vectors and cached results, including the requested result count |
+| `history` | Store sessions and turns as payloads with placeholder vectors |
+| `shared` | Create clients and collections and encode payload values |
 
-| Data or concern | Folder | Owner of policy |
-|---|---|---|
-| Indexed Document chunks and reset generations | `documents/` | `knowledge/` and `retrieval/` |
-| Semantic query-cache records | `cache/` | `retrieval/cache/` |
-| Sessions and persisted Chat turns | `history/` | `conversation/` |
-| Shared clients, collections, and value codecs | `shared/` | Adapter infrastructure only |
+For staging, isolate data with `QDRANT_COLLECTION`, `SEMANTIC_CACHE_COLLECTION` and `HISTORY_COLLECTION`.
 
-Change here for Qdrant API calls, payload encoding, indexes, retry-safe
-replacement, aliases, and persistence errors. Change the bounded context for
-ordering, mutation ownership, cache invalidation, or domain invariants. Do not
-put one global repository abstraction around all Qdrant data.
-
-## Verification
-
-Run unit tests for the affected child. Run Qdrant integration tests and reset
-generation checks when schema, alias, payload, or collection lifecycle changes.
-Set `QDRANT_TEST_ADDR` to the gRPC address of a disposable Qdrant test instance
-and run `go test -tags integration ./cmd/... ./internal/...` for those checks.
+For integration tests, set `QDRANT_TEST_ADDR` to a disposable Qdrant gRPC endpoint and run
+`go test -count=1 -tags integration ./internal/providers/qdrant/...`.

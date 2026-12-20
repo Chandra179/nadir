@@ -9,6 +9,7 @@ import (
 	"log/slog"
 
 	"nadir/internal/core/conversation/generation"
+	"nadir/internal/core/conversation/history"
 	"nadir/internal/core/conversation/rewriting"
 	"nadir/internal/core/observability"
 	"nadir/internal/core/retrieval/search"
@@ -18,6 +19,18 @@ const (
 	defaultRewriteTurns    = 4
 	defaultMaxContextToken = 2800
 )
+
+// historyStore holds the session operations used by chat.
+type historyStore interface {
+	CreateSession(ctx context.Context, title string) (history.Session, error)
+	TruncateSession(ctx context.Context, sessionID string, beforeSequence int) error
+	AppendTurn(ctx context.Context, sessionID string, turn history.Turn, firstTurnTitle string) error
+	// ListTurns returns a session's turns in sequence order; read when
+	// rewriting a follow-up query against prior conversation context.
+	ListTurns(ctx context.Context, sessionID string) ([]history.Turn, error)
+	DeleteSession(ctx context.Context, sessionID string) error
+	DeleteAllSessions(ctx context.Context) error
+}
 
 // DependenciesConfig groups everything needed to construct the chat
 // service.

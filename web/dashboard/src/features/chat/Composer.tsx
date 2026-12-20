@@ -100,7 +100,7 @@ export default function Composer({
                 </div>
                 {batch ? (
                   <span role="status" title={indexing ? "Indexing" : "Uploading"}
-                    className="size-4 shrink-0 rounded-full border-2 border-accent border-t-transparent motion-safe:animate-spin">
+                    className="size-4 shrink-0 rounded-full border-2 border-accent border-t-transparent animate-spin">
                     <span className="sr-only">{indexing ? "Indexing" : "Uploading"} {name}</span>
                   </span>
                 ) : !error && <span className="sr-only">Ready to ask</span>}

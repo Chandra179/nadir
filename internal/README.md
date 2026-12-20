@@ -1,7 +1,17 @@
-# Go backend packages
+# Go backend
 
-The backend has three use-case groups under `core/`: `documents/`, `retrieval/`, and `conversation/`. `core/embedding/` defines the shared embedding capability and `core/observability/` contains provider-neutral operation correlation and bounded metrics. Conversation owns follow-up query rewriting because it consumes session history and calls retrieval with the rewritten query.
+[cmd/api](../cmd/api) starts the API. Follow a request from [HTTP handlers](edge/http/README.md) into the relevant package.
 
-`edge/http/` maps the dashboard's versioned JSON and SSE contract. `providers/` implements Qdrant, OpenAI-compatible chat, Workers AI, and LlamaParse protocols. `bootstrap/` maps external config, creates process-wide resource budgets, composes providers with core use cases, and owns the HTTP lifecycle. The root Python `eval/` measures quality through the public API. Ragas scoring is optional.
+| Package | Responsibility |
+| --- | --- |
+| [Documents](core/documents/README.md) | Import, chunk, embed and replace files |
+| [Retrieval](core/retrieval/README.md) | Search, ranking and semantic caching |
+| [Conversation](core/conversation/README.md) | Chat turns, streaming and history |
+| `core/embedding` | Shared embedding interface |
+| `core/observability` | Request and operation IDs, counters and timings |
+| [Providers](providers/README.md) | Hosted services and in-memory guest storage |
+| [Bootstrap](bootstrap/README.md) | Configuration, shared clients, workspaces and server lifecycle |
 
-Core packages must not import edge handlers, provider implementations, or bootstrap server lifecycle. Bootstrap is the only package that wires the full object graph. External YAML and environment keys stay compatible through `bootstrap/configuration`.
+Core packages must stay independent of HTTP handlers, provider implementations and server startup.
+
+Run `make generate-mocks` after changing an interface listed in [the Mockery configuration](../.mockery.yaml). Tests import the generated Go files in `testmocks/`.

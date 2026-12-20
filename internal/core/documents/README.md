@@ -1,22 +1,9 @@
-# Documents context
+# Documents
 
-Documents turns source files into a searchable corpus. Its ordered Indexing
-pass performs intake, normalization, chunking, optional enrichment, embedding,
-deduplication, and versioned publication.
+Document intake accepts Markdown and optionally converts PDFs to Markdown.
+[Chunking](chunking/README.md) splits the text, and optional [enrichment](enrichment/) adds context before embedding.
 
-| Task | Start here | Related |
-|---|---|---|
-| Chunk boundaries or contextual text | `chunking/` | `indexing/`, retrieval quality |
-| Contextual enrichment contract | `enrichment/` | `indexing/`, hosted enrichment |
-| Ingest, dedup, retry, replace, or PDF policy | `indexing/` | all three children, Qdrant documents |
+[Indexing](indexing/) skips unchanged files by SHA-256, retries transient failures and activates new versions before retiring old ones. Publication invalidates cached results.
+Only a successful mirror sweep can remove missing files under configured roots. Uploads leave other files alone.
 
-Change an existing child when its concept already exists. Add a new child only
-for a new Document lifecycle with a real seam. Provider calls belong in
-`providers/`; Qdrant persistence belongs in its Adapter; HTTP multipart mapping
-belongs in `edge/http/`.
-
-## Verification
-
-Run `go test -race ./internal/core/documents/...` for indexing or concurrency work.
-Validate a changed chunking or enrichment strategy with the evaluator and a
-fresh reindex.
+Run `go test -race ./internal/core/documents/...` from the repository root.

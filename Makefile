@@ -21,7 +21,7 @@ vet:
 	go vet $(GO_PACKAGES)
 
 build:
-	go build ./cmd/api
+	go build -o .local/bin/api ./cmd/api
 
 benchmark:
 	$(BENCHMARK_PYTHON) -m benchmark $(ARGS)

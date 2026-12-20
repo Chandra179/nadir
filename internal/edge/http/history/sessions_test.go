@@ -21,7 +21,7 @@ func TestDeleteAllSessions(t *testing.T) {
 	history := &mocks.MockReader{}
 	chat := &mocks.MockChat{}
 	chat.EXPECT().DeleteAllSessions(mock.Anything).Return(nil)
-	h := NewDependencies(DependenciesConfig{History: history, Chat: chat})
+	h := NewHandlers(Config{History: history, Chat: chat})
 	req, recorder := testContext("DELETE", "/api/v1/sessions")
 
 	h.DeleteAllSessions(recorder, req)
@@ -36,7 +36,7 @@ func TestDeleteAllSessionsReturnsError(t *testing.T) {
 	history := &mocks.MockReader{}
 	chat := &mocks.MockChat{}
 	chat.EXPECT().DeleteAllSessions(mock.Anything).Return(context.Canceled)
-	h := NewDependencies(DependenciesConfig{History: history, Chat: chat})
+	h := NewHandlers(Config{History: history, Chat: chat})
 	req, recorder := testContext("DELETE", "/api/v1/sessions")
 
 	h.DeleteAllSessions(recorder, req)
@@ -50,7 +50,7 @@ func TestDeleteSessionUsesChatLifecycle(t *testing.T) {
 	history := &mocks.MockReader{}
 	chat := &mocks.MockChat{}
 	chat.EXPECT().DeleteSession(mock.Anything, "session-1").Return(nil)
-	h := NewDependencies(DependenciesConfig{History: history, Chat: chat})
+	h := NewHandlers(Config{History: history, Chat: chat})
 	req, recorder := testContext("DELETE", "/api/v1/sessions/session-1")
 	req.SetPathValue("id", "session-1")
 
@@ -66,7 +66,7 @@ func TestListSessionsUsesConfiguredPageSize(t *testing.T) {
 	history := &mocks.MockReader{}
 	chat := &mocks.MockChat{}
 	history.EXPECT().ListSessions(mock.Anything, 7).Return([]conversationhistory.Session{}, nil)
-	h := NewDependencies(DependenciesConfig{History: history, Chat: chat, SessionPageSize: 7})
+	h := NewHandlers(Config{History: history, Chat: chat, SessionPageSize: 7})
 	req, recorder := testContext("GET", "/api/v1/sessions")
 
 	h.ListSessions(recorder, req)

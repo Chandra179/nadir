@@ -4,28 +4,21 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
-	"os"
 
 	"nadir/internal/bootstrap/configuration"
 	"nadir/internal/bootstrap/gates"
-	"nadir/internal/bootstrap/httpmiddleware"
 	"nadir/internal/bootstrap/logging"
-	"nadir/internal/bootstrap/readiness"
-	"nadir/internal/bootstrap/runtime"
+	"nadir/internal/bootstrap/middleware"
 	"nadir/internal/core/conversation/chat"
-	"nadir/internal/core/conversation/generation"
-	"nadir/internal/core/conversation/rewriting"
 	"nadir/internal/edge/http"
-	"nadir/internal/providers/chatcompletion"
 	"nadir/internal/providers/memory"
 	qdranthistory "nadir/internal/providers/qdrant/history"
-
-	"log/slog"
 )
 
-// Server builds and runs the API HTTP process until ctx is cancelled.
-func Server(ctx context.Context, cfg *config.Config) error {
+// Run builds and runs the API HTTP process until ctx is cancelled.
+func Run(ctx context.Context, cfg *config.Config) error {
 	if err := cfg.ValidateCloudCredentials(); err != nil {
 		return err
 	}
@@ -33,83 +26,44 @@ func Server(ctx context.Context, cfg *config.Config) error {
 	if err != nil {
 		return fmt.Errorf("create logger: %w", err)
 	}
+	stopProfiling, err := startProfiling(ctx, cfg.Profiling)
+	if err != nil {
+		return fmt.Errorf("start profiling: %w", err)
+	}
+	defer func() {
+		if err := stopProfiling(); err != nil {
+			log.Warn("stop profiling", slog.Any("error", err))
+		}
+	}()
 	startupCtx, startupCancel := context.WithTimeout(ctx, cfg.HTTP.StartupTimeout)
 	defer startupCancel()
 
-	deps := middleware.NewDependencies(middleware.DependenciesConfig{
-		Logger: log,
-	})
-
-	graph, err := runtime.NewDependencies(cfg, log)
+	services, err := newProviders(cfg, log)
 	if err != nil {
-		log.Error("shared runtime init failed", slog.Any("error", err))
-		return fmt.Errorf("shared runtime: %w", err)
+		log.Error("providers init failed", slog.Any("error", err))
+		return fmt.Errorf("providers: %w", err)
 	}
 	defer func() {
-		if err := graph.Close(); err != nil {
-			log.Warn("shared runtime close failed", slog.Any("error", err))
+		if err := services.close(); err != nil {
+			log.Warn("providers close failed", slog.Any("error", err))
 		}
 	}()
 
-	answer := cfg.Generator
-	answerClient := chatcompletion.New(answer.Addr, os.Getenv(answer.APIKeyEnv), answer.Model, answer.RequestTimeout, answer.MaxOutputTokens).WithPolicy(graph.GenerationPolicy)
-	var gen generation.Generator
-	if answer.Enabled {
-		gen = answerClient
-		log.Info("hosted answer generation enabled", slog.String("model", answer.Model))
-	}
-
-	rewrite := cfg.Rewriter
-	rewriteClient := chatcompletion.New(rewrite.Addr, os.Getenv(rewrite.APIKeyEnv), rewrite.Model, rewrite.RequestTimeout, 128).WithPolicy(graph.GenerationPolicy)
-	var rewriter rewriting.Rewriter
-	if rewrite.Enabled && cfg.History.Enabled {
-		rewriter = rewriteClient
-	}
-	contextual := cfg.Enrichment.Contextual
-
-	readinessChecker := readiness.NewDependencies(readiness.DependenciesConfig{Dependencies: []readiness.Dependency{
-		{
-			Name:  "qdrant",
-			Probe: readiness.HealthProbe(graph.QdrantHealth),
-		},
-		{Name: "embedding", Probe: hostedModel(cfg.Embedder.Model,
-			fmt.Sprintf("configured dimensions=%d", cfg.Embedder.Dimensions), graph.EmbeddingProbe)},
-		{Name: "generator", Probe: hostedModel(answer.Model, "", answerClient.Check), Disabled: !answer.Enabled},
-		{Name: "rewriter", Probe: hostedModel(rewrite.Model, "", rewriteClient.Check),
-			Disabled: !rewrite.Enabled || !cfg.History.Enabled},
-		{Name: "contextual_enrichment", Probe: hostedModel(contextual.Model, "", graph.ContextualProbe),
-			Disabled: !contextual.Enabled},
-		{Name: "reranker", Probe: hostedModel(cfg.Reranker.Model, "", graph.RerankerProbe), Disabled: !cfg.Reranker.Enabled},
-		{Name: "pdf", Disabled: !cfg.PDF.Enabled, Probe: readiness.HealthProbe(graph.PDFProbe)},
-	}})
-	ready := func(ctx context.Context) api.ReadinessReport {
-		report := readinessChecker.Check(ctx)
-		checks := make(map[string]api.ReadinessCheck, len(report.Checks))
-		for name, check := range report.Checks {
-			checks[name] = api.ReadinessCheck{
-				Ready:   check.Ready,
-				Model:   check.Model,
-				Error:   check.Error,
-				Details: check.Details,
-			}
-		}
-		return api.ReadinessReport{Ready: report.Ready, Checks: checks}
-	}
 	var handler http.Handler
 	var drain func(context.Context) error
 	if cfg.Google.Enabled() {
 		probes := api.NewRouter(http.NewServeMux(), api.NewDependencies(api.DependenciesConfig{
-			Readiness: ready, ReadinessTimeout: cfg.HTTP.ReadinessTimeout, Log: log,
+			Readiness: services.ready.check, ReadinessTimeout: cfg.HTTP.ReadinessTimeout, Log: log,
 		}))
 		login := newGoogleLogin(cfg.Google)
 		private := newPrivateWorkspaces(login.identity, probes, func(ctx context.Context, subject string) (workspace, error) {
 			userCfg := scopeWorkspaceConfig(cfg, subject)
 			ctx, cancel := context.WithTimeout(ctx, cfg.HTTP.StartupTimeout)
 			defer cancel()
-			return newWorkspace(ctx, &userCfg, graph, gen, rewriter, ready, true, log)
+			return services.newWorkspace(ctx, &userCfg, true, log)
 		}, log)
-		private.issuer, private.ledger = googleIssuer, graph.Budget
-		guests := newGuests(graph.Budget, func(ctx context.Context) (workspace, error) {
+		private.issuer, private.ledger = googleIssuer, services.budget
+		guests := newGuests(services.budget, func(ctx context.Context) (workspace, error) {
 			guest := *cfg
 			guest.Documents.Paths = nil
 			guest.Documents.Mode = config.DocumentsModeUploadOnly
@@ -122,12 +76,12 @@ func Server(ctx context.Context, cfg *config.Config) error {
 			guest.Chat.MaxRetainedTurns = min(guest.Chat.MaxRetainedTurns, 4)
 			guest.Enrichment.Contextual.Enabled = false
 			quiet := slog.New(slog.DiscardHandler)
-			return serveWorkspace(ctx, &guest, graph, gen, rewriter, ready, true, quiet, graph.NewGuestWorkspace(&guest, quiet), &memory.History{})
+			return services.serveWorkspace(ctx, &guest, true, quiet, services.guestStorage(&guest, quiet), &memory.History{})
 		})
 		handler = login.handler(guests.wrap(private))
 		drain = func(ctx context.Context) error { return errors.Join(guests.drain(ctx), private.drain(ctx)) }
 	} else {
-		local, err := newWorkspace(startupCtx, cfg, graph, gen, rewriter, ready, false, log)
+		local, err := services.newWorkspace(startupCtx, cfg, false, log)
 		if err != nil {
 			return err
 		}
@@ -137,11 +91,11 @@ func Server(ctx context.Context, cfg *config.Config) error {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"google":false,"authenticated":false}`))
 		})
-		mux.Handle("/debug/metrics", metricsHandler(graph.Telemetry))
+		mux.Handle("/debug/metrics", metricsHandler(services.telemetry))
 		mux.Handle("/", local.handler)
 		handler, drain = mux, local.drain
 	}
-	handler = deps.RequestLog(handler)
+	handler = middleware.RequestLog(log)(handler)
 	handler = middleware.Timeout(cfg.Middleware.Timeout)(handler)
 	handler = middleware.RequestID(handler)
 	handler = middleware.Recovery(log)(handler)
@@ -158,21 +112,20 @@ func Server(ctx context.Context, cfg *config.Config) error {
 	return runHTTPServer(ctx, srv, cfg.HTTP.ShutdownTimeout, srv.ListenAndServe, drain, log)
 }
 
-func newWorkspace(ctx context.Context, cfg *config.Config, graph *runtime.Runtime, gen generation.Generator,
-	rewriter rewriting.Rewriter, ready func(context.Context) api.ReadinessReport, private bool, log *slog.Logger) (workspace, error) {
-	storage, err := graph.NewWorkspace(ctx, cfg, log)
+func (services *providers) newWorkspace(ctx context.Context, cfg *config.Config, private bool, log *slog.Logger) (workspace, error) {
+	storage, err := services.openStorage(ctx, cfg, log)
 	if err != nil {
 		return workspace{}, fmt.Errorf("workspace storage: %w", err)
 	}
-	return serveWorkspace(ctx, cfg, graph, gen, rewriter, ready, private, log, storage, nil)
+	return services.serveWorkspace(ctx, cfg, private, log, storage, nil)
 }
-func serveWorkspace(ctx context.Context, cfg *config.Config, graph *runtime.Runtime, gen generation.Generator,
-	rewriter rewriting.Rewriter, ready func(context.Context) api.ReadinessReport, private bool, log *slog.Logger, storage *runtime.Workspace, guest *memory.History) (workspace, error) {
+
+func (services *providers) serveWorkspace(ctx context.Context, cfg *config.Config, private bool, log *slog.Logger, storage *workspaceStorage, guest *memory.History) (workspace, error) {
 	chatConfig := chat.DependenciesConfig{
 		Adaptive: cfg.Chat.Adaptive, HasDocuments: storage.HasDocuments,
 		Searcher:             storage.Searcher,
-		Generator:            gen,
-		Rewriter:             rewriter,
+		Generator:            services.generator,
+		Rewriter:             services.rewriter,
 		RewriteTurns:         cfg.Rewriter.Turns,
 		MaxContextTokens:     cfg.Chat.MaxContextTokens,
 		ContextWindowTokens:  cfg.Generator.ContextWindowTokens,
@@ -182,9 +135,9 @@ func serveWorkspace(ctx context.Context, cfg *config.Config, graph *runtime.Runt
 		MaxRetainedTurns:     cfg.Chat.MaxRetainedTurns,
 		FinishedTurnTTL:      cfg.Chat.FinishedTurnTTL,
 		PersistTimeout:       cfg.Chat.PersistTimeout,
-		DestructiveGate:      graph.Gates.AcquireFunc(gates.Destructive),
+		DestructiveGate:      services.gates.AcquireFunc(gates.Destructive),
 		Model:                cfg.Generator.Model,
-		Telemetry:            graph.Telemetry,
+		Telemetry:            services.telemetry,
 		Log:                  log,
 	}
 
@@ -203,7 +156,7 @@ func serveWorkspace(ctx context.Context, cfg *config.Config, graph *runtime.Runt
 		MaxUploadBytes:          cfg.Ingest.MaxUploadBytes,
 		UploadReadTimeout:       cfg.HTTP.UploadReadTimeout,
 		ReadinessTimeout:        cfg.HTTP.ReadinessTimeout,
-		Readiness:               ready,
+		Readiness:               services.ready.check,
 		Log:                     log,
 	}
 
@@ -212,7 +165,7 @@ func serveWorkspace(ctx context.Context, cfg *config.Config, graph *runtime.Runt
 		apiConfig.History = guest
 	} else if cfg.History.Enabled {
 		h, err := qdranthistory.NewDependencies(qdranthistory.DependenciesConfig{
-			Clients:      graph.Clients,
+			Clients:      services.clients,
 			Collection:   cfg.History.Collection,
 			Dimensions:   1,
 			TurnPageSize: cfg.History.TurnPageSize,

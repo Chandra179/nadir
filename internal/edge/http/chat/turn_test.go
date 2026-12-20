@@ -16,6 +16,13 @@ import (
 	"nadir/internal/testmocks"
 )
 
+func TestDefaultTurnLimits(t *testing.T) {
+	h := NewHandlers(Config{})
+	if h.topK != 8 || h.maxTopK != 50 {
+		t.Fatalf("topK = %d, maxTopK = %d", h.topK, h.maxTopK)
+	}
+}
+
 func TestStartTurnProviderFailureReturnsSafeJSON(t *testing.T) {
 	const private = "private-provider-json-canary"
 	retriever := &mocks.MockRetriever{}
@@ -37,7 +44,7 @@ func TestStartTurnProviderFailureReturnsSafeJSON(t *testing.T) {
 
 func turnTestServer(t *testing.T, chat domainchat.Chat) http.Handler {
 	t.Helper()
-	h := NewDependencies(DependenciesConfig{Chat: chat, TopK: 8})
+	h := NewHandlers(Config{Chat: chat, TopK: 8})
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v1/turns", h.StartTurn)
 	mux.HandleFunc("GET /api/v1/turns/{id}/events", h.StreamTurn)

@@ -28,7 +28,7 @@ this policy does not remove them or rewrite historical records.
 ## HTTP example
 
 The backend uses standard-library `net/http`. Request decoding and safe JSON
-responses follow [the turn handler](../internal/edge/http/chat/search.go):
+responses follow [the turn handler](../internal/edge/http/chat/turn.go):
 
 ```go
 var body startTurnRequest

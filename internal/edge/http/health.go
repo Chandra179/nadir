@@ -2,14 +2,13 @@ package api
 
 import (
 	"context"
-	"nadir/internal/edge/http/respond"
 	"net/http"
 	"time"
+
+	"nadir/internal/edge/http/respond"
 )
 
-// ReadinessCheck is the HTTP representation of one dependency's operational
-// state. The platform readiness Module is mapped to this contract by the
-// composition root, keeping HTTP independent of platform policy types.
+// ReadinessCheck reports one dependency's status for /api/v1/ready.
 type ReadinessCheck struct {
 	Ready   bool   `json:"ready"`
 	Model   string `json:"model,omitempty"`

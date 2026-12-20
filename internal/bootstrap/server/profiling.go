@@ -1,6 +1,4 @@
-// Package profiling owns the optional local pprof listener used for runtime
-// diagnostics. It is deliberately separate from the public API server.
-package profiling
+package server
 
 import (
 	"context"
@@ -15,12 +13,12 @@ import (
 	config "nadir/internal/bootstrap/configuration"
 )
 
-const shutdownTimeout = 2 * time.Second
+const profilingShutdownTimeout = 2 * time.Second
 
-// Start starts the pprof listener when profiling is explicitly enabled. The
+// startProfiling starts the pprof listener when profiling is explicitly enabled. The
 // configuration validator guarantees that enabled profiling binds to
 // loopback. The returned stop function is safe to call more than once.
-func Start(ctx context.Context, cfg config.ProfilingConfig) (func() error, error) {
+func startProfiling(ctx context.Context, cfg config.ProfilingConfig) (func() error, error) {
 	if !cfg.Enabled {
 		return func() error { return nil }, nil
 	}
@@ -29,7 +27,7 @@ func Start(ctx context.Context, cfg config.ProfilingConfig) (func() error, error
 	if err != nil {
 		return nil, err
 	}
-	server := &http.Server{Addr: cfg.Addr, Handler: handler()}
+	server := &http.Server{Addr: cfg.Addr, Handler: profilingHandler()}
 	serveDone := make(chan struct{})
 	watchDone := make(chan struct{})
 	go func() {
@@ -44,7 +42,7 @@ func Start(ctx context.Context, cfg config.ProfilingConfig) (func() error, error
 	stop := func() error {
 		once.Do(func() {
 			close(watchDone)
-			shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), profilingShutdownTimeout)
 			defer cancel()
 			stopErr = server.Shutdown(shutdownCtx)
 			if stopErr != nil {
@@ -67,7 +65,7 @@ func Start(ctx context.Context, cfg config.ProfilingConfig) (func() error, error
 	return stop, nil
 }
 
-func handler() http.Handler {
+func profilingHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/debug/pprof/", pprof.Index)
 	mux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)

@@ -1,20 +1,9 @@
-# Retrieval context
+# Retrieval
 
-Retrieval turns a user query into ranked, storage-independent context. It owns
-query fragmentation, hybrid dense/BM25
-search, RRF, semantic cache lookup, reranking, and final context selection.
+[Search](search/) splits a query into fragments and reuses the full question’s embedding for [cache](cache/) lookup and storage. Embedding prefixes apply only to dense inputs. Keyword search uses the original fragments.
 
-| Task | Start here | Related |
-|---|---|---|
-| Query orchestration, fragments, RRF, reranking, top-k | `search/` | Qdrant documents, reranker |
-| Cache hit/miss, invalidation, versioning | `cache/` | indexing, Qdrant shared |
+- Qdrant combines dense and keyword rankings with reciprocal rank fusion by default. Optional `search.fusion` applies weighted ranks and boosts in Go.
+- Optional adaptive reranking calls the reranker when rankings disagree or the top results are close. The per-file cap applies after ranking.
+- A cache entry must cover the requested `top_k`, even when fewer results were available. Publication blocks hits and invalidates stale writes.
 
-Change a child when the concept already exists. Add a new child only for a new
-retrieval stage with a meaningful seam and independent tests. Qdrant payloads
-stay in its Adapter; generation and prompt construction stay in Conversation;
-quality claims are measured in the root Python `eval/` suite.
-
-## Verification
-
-Run `go test -race ./internal/core/retrieval/...`. Use the evaluator for ranking or
-latency changes and compare cache-on and cache-bypassed behaviour separately.
+Run `go test -race ./internal/core/retrieval/...` from the repository root. Compare [retrieval quality](../../../eval/README.md) before changing ranking defaults.

@@ -47,8 +47,9 @@ The default depth is five. Use `--probe-top-k 50` to investigate misses.
   [routing cases](routing.md).
 
 The baseline must match the dataset, corpus hashes and depth. Negative changes
-in reviewed metrics are flagged for investigation. The sample-size gate checks
-coverage, not improvement. Compare only complete runs with zero errors.
+in reviewed metrics are flagged for investigation. The coverage check requires
+at least 30 reviewed answerable cases and zero execution errors. Compare
+the actual metrics to assess improvement.
 
 ## Answer collection and optional Ragas scoring
 

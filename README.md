@@ -5,7 +5,7 @@ and follow citations back to the source passages.
 
 ## Run it (Linux or macOS)
 
-Install [Go](go.mod), Node.js 24, Make, Bash, curl and Python 3.
+Install the [Go version specified in go.mod](go.mod), Node.js 24, Make, Bash, curl and Python 3.
 
 1. Run `cp .env.example .env` once.
 2. Fill in the five required settings in `.env`.
@@ -34,7 +34,7 @@ Local mode has no login. Keep it on loopback.
 
 **Data privacy** — Qdrant stores indexed documents and chat history. Cloudflare
 and Groq process queries and document text. Optional PDF support sends the
-original file to LlamaParse. Enable it with `PDF_ENABLED=true` and `LLAMA_CLOUD_API_KEY`.
+original file (up to 90 MB) to LlamaParse. Enable it with `PDF_ENABLED=true` and `LLAMA_CLOUD_API_KEY`.
 
 ## Development
 

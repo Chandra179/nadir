@@ -18,7 +18,6 @@ import (
 	"time"
 
 	config "nadir/internal/bootstrap/configuration"
-	"nadir/internal/bootstrap/runtime"
 	api "nadir/internal/edge/http"
 	"nadir/internal/edge/http/contract"
 	"nadir/internal/providers/chatcompletion"
@@ -42,23 +41,24 @@ func TestHostedPrivateWorkspaceIsolation(t *testing.T) {
 	cfg.History.Collection = prefix + "history"
 	require.NoError(t, cfg.ValidateCloudCredentials())
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	graph, err := runtime.NewDependencies(cfg, log)
+	services, err := newProviders(cfg, log)
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, graph.Close()) })
+	t.Cleanup(func() { require.NoError(t, services.close()) })
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		list, err := graph.Clients.Collections.List(ctx, &qdrant.ListCollectionsRequest{})
+		list, err := services.clients.Collections.List(ctx, &qdrant.ListCollectionsRequest{})
 		require.NoError(t, err)
 		for _, collection := range list.GetCollections() {
 			if strings.HasPrefix(collection.GetName(), prefix) {
-				_, err := graph.Clients.Collections.Delete(ctx, &qdrant.DeleteCollection{CollectionName: collection.GetName()})
+				_, err := services.clients.Collections.Delete(ctx, &qdrant.DeleteCollection{CollectionName: collection.GetName()})
 				require.NoError(t, err)
 			}
 		}
 	})
 	gen := cfg.Generator
-	generator := chatcompletion.New(gen.Addr, os.Getenv(gen.APIKeyEnv), gen.Model, gen.RequestTimeout, gen.MaxOutputTokens)
+	services.rewriter = nil
+	services.generator = chatcompletion.New(gen.Addr, os.Getenv(gen.APIKeyEnv), gen.Model, gen.RequestTimeout, gen.MaxOutputTokens)
 	router := newPrivateWorkspaces(func(_ context.Context, assertion string) (string, error) {
 		if assertion != "alice" && assertion != "bob" {
 			return "", errors.New("invalid test identity")
@@ -66,7 +66,7 @@ func TestHostedPrivateWorkspaceIsolation(t *testing.T) {
 		return assertion, nil
 	}, http.NotFoundHandler(), func(ctx context.Context, subject string) (workspace, error) {
 		scoped := scopeWorkspaceConfig(cfg, subject)
-		return newWorkspace(ctx, &scoped, graph, generator, nil, nil, true, log)
+		return services.newWorkspace(ctx, &scoped, true, log)
 	}, log)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

@@ -30,7 +30,7 @@ func NewRouter(mux *http.ServeMux, deps *dependencies) *http.ServeMux {
 			legacyNotFound(w, r)
 		}
 	})
-	mux.HandleFunc(RouteDocumentsReset, method(http.MethodPost, deps.DeleteAllData))
+	mux.HandleFunc(RouteDocumentsReset, method(http.MethodPost, deps.ResetDocuments))
 	mux.HandleFunc(RouteTurns, method(http.MethodPost, deps.turns.StartTurn))
 	mux.HandleFunc(RouteTurnEvents, method(http.MethodGet, deps.turns.StreamTurn))
 	mux.HandleFunc(RouteTurnCancel, method(http.MethodPost, deps.turns.CancelTurn))

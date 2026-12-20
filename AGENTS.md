@@ -8,7 +8,7 @@ so a local Python `venv/` is not discovered as a Go package.
 
 ```bash
 # Build
-go build ./cmd/api
+make build                       # writes .local/bin/api
 
 # Vendor deps (NOT committed — gitignored; run after adding imports)
 go mod tidy && go mod vendor
