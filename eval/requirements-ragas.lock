@@ -7,7 +7,7 @@ annotated-types==0.8.0
 anyio==4.15.1
 appdirs==1.4.4
 attrs==26.1.0
-certifi==2026.7.22
+certifi==2026.10.18
 charset-normalizer==3.5.2
 click==8.5.0
 dataclasses-json==0.6.7
@@ -16,7 +16,7 @@ dill==0.4.1
 diskcache==5.6.3
 distro==1.9.0
 docstring-parser==0.18.0
-filelock==4.0.12
+filelock==4.3.0
 frozenlist==1.8.0
 fsspec==2026.7.0
 h11==0.16.0
@@ -41,7 +41,7 @@ langchain-protocol==0.0.19
 langgraph==1.2.13
 langgraph-checkpoint==4.2.0
 langgraph-prebuilt==1.1.0
-langgraph-sdk==0.4.5
+langgraph-sdk==0.4.6
 langsmith==0.14.4
 markdown-it-py==4.2.0
 markupsafe==3.0.4
@@ -58,7 +58,7 @@ orjson==3.12.0
 ormsgpack==1.12.2
 packaging==26.3
 pandas==3.0.6
-pillow==12.3.0
+pillow==13.0.0
 propcache==0.5.4
 pyarrow==25.0.1
 pydantic==2.13.5
