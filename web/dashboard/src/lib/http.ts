@@ -4,7 +4,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (guest && !guest.key) await openGuest();
   const response = await fetch(`${apiBase}${path}`, {
     ...init,
-    ...(guest ? { credentials: "omit" as const } : {}),
+    ...(guest ? { credentials: "same-origin" as const } : {}),
     headers: {
       ...(init?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
       ...init?.headers,
@@ -34,6 +34,8 @@ export function streamURL(path: string): string {
   return `${apiBase}${path}`;
 }
 
+// Same-origin cookies let the request through the host proxy. The API routes
+// guest requests by X-Nadir-Guest even when a session cookie is present.
 // Scoped to this page only. Never put the key in a URL, cookie or web storage.
 type Guest = { key?: string; opening?: Promise<void> };
 let guest: Guest | undefined;
@@ -67,7 +69,7 @@ export async function openGuest() {
 }
 
 async function createWorkspace(current: Guest) {
-  const response = await fetch(streamURL(guestPath), { method: "POST", credentials: "omit" });
+  const response = await fetch(streamURL(guestPath), { method: "POST", credentials: "same-origin" });
   if (response.status === 403) {
     throw new Error("Guest access was blocked (403). Try again or sign in with Google.");
   }
@@ -82,7 +84,7 @@ async function createWorkspace(current: Guest) {
 
 function release(key: string) {
   void fetch(streamURL(guestPath), {
-    method: "DELETE", keepalive: true, credentials: "omit", headers: { "X-Nadir-Guest": key },
+    method: "DELETE", keepalive: true, credentials: "same-origin", headers: { "X-Nadir-Guest": key },
   }).catch(() => { /* Idle expiry also handles a disconnected page. */ });
 }
 

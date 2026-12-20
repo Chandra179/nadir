@@ -32,18 +32,21 @@ it("opens a page-only guest workspace and releases it on exit", async () => {
   render(<App />);
   await userEvent.type(await screen.findByRole("textbox"), "Hello{Enter}");
   expect(await screen.findByText("Hi there")).toBeInTheDocument();
+  expect(fetch).toHaveBeenCalledWith("/api/v1/auth/guest", expect.objectContaining({
+    method: "POST", credentials: "same-origin",
+  }));
   expect(fetch).toHaveBeenCalledWith("/api/v1/turns", expect.objectContaining({
-    credentials: "omit", headers: expect.objectContaining({ "X-Nadir-Guest": "temporary" }),
+    credentials: "same-origin", headers: expect.objectContaining({ "X-Nadir-Guest": "temporary" }),
   }));
   expect(fetch).toHaveBeenCalledWith("/api/v1/sessions", expect.objectContaining({
-    credentials: "omit", headers: expect.objectContaining({ "X-Nadir-Guest": "temporary" }),
+    credentials: "same-origin", headers: expect.objectContaining({ "X-Nadir-Guest": "temporary" }),
   }));
   expect(location.pathname).toBe("/");
   expect(JSON.stringify(localStorage)).not.toContain("temporary");
   expect(JSON.stringify(sessionStorage)).not.toContain("temporary");
   window.dispatchEvent(new Event("pagehide"));
   expect(fetch).toHaveBeenCalledWith("/api/v1/auth/guest", expect.objectContaining({
-    method: "DELETE", keepalive: true, headers: { "X-Nadir-Guest": "temporary" },
+    method: "DELETE", keepalive: true, credentials: "same-origin", headers: { "X-Nadir-Guest": "temporary" },
   }));
 });
 

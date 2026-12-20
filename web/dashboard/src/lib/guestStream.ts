@@ -24,7 +24,7 @@ export class GuestStream extends EventTarget {
 
   private async read(url: string) {
     const response = await fetch(url, {
-      headers: guestHeaders(), credentials: "omit", signal: this.controller.signal,
+      headers: guestHeaders(), credentials: "same-origin", signal: this.controller.signal,
     });
     if (!response.ok) await readResponse(response);
     if (!response.body) throw new Error("Missing event stream");

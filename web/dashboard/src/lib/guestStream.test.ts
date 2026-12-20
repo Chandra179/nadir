@@ -32,6 +32,6 @@ it("streams guest tokens across chunk boundaries without leaking the key in the 
   });
   expect(tokens).toEqual(["first\nsecond"]);
   expect(fetch).toHaveBeenCalledWith("/events", expect.objectContaining({
-    credentials: "omit", headers: { "X-Nadir-Guest": "temporary" },
+    credentials: "same-origin", headers: { "X-Nadir-Guest": "temporary" },
   }));
 });
