@@ -19,6 +19,27 @@
 
 The [claim check](internal/edge/http/README.md) runs on demand at sentence granularity. The [policy evaluation](eval/README.md) covers synthetic documents and guest isolation. The production rollout checks below remain separate.
 
+## P0.1 — correctness and reliability
+
+- [ ] Check numbers, units, dates and contradictions against cited evidence. Reject a 45-minute claim when the source says 15 minutes and the quote contains only “minutes”.
+- [ ] Parse Markdown when extracting claims. Keep numbered lists and abbreviations intact and ignore citation-like markers inside code.
+- [ ] Identify saved answers by stable turn ID within the workspace and session so repeated answers can have different evidence.
+- [ ] Invalidate cached and in-flight verification results when a source changes or disappears, even if the answer text stays the same.
+- [ ] Allow manual reverification and distinguish insufficient evidence from provider errors, timeouts and quota limits.
+- [ ] Resolve paraphrased and multilingual follow-ups against the active subject while respecting explicit file switches.
+- [ ] Render claim formatting consistently and test citation highlighting across Markdown emphasis and line breaks.
+
+## P0.2 — evaluation and scalability
+
+Use the [adaptive chat release checklist](#adaptive-chat-release-checklist) for staging procedures and thresholds.
+
+- [ ] Score answer correctness separately from retrieval and citation alignment. Fail comparisons that reverse which policy supersedes the other.
+- [ ] Add adversarial verification tests for misleading quotes, conflicting revisions and unsupported claims. Report false positives and inconclusive checks separately.
+- [ ] Replay all 100 routing prompts with adaptive chat off and on. Compare retrieval, citations and abstentions.
+- [ ] Test isolation across two signed-in accounts and guests. Verify document revocation across search, cache, history, previews and stream replay.
+- [ ] Reproduce missed stream subscriptions under burst traffic and verify reconnect, cancellation and replay without lost or duplicate events.
+- [ ] Record baseline p50 and p95 latency, throughput, error rates, memory, CPU, token usage and cost per workload for comparison with P1.
+
 ## P1 — bounded research agent
 
 - [ ] Add read-only tools behind typed Go interfaces. Split comparisons into scoped subquestions. Stop on adequate evidence, redundant results, deadline, cancellation or a cost ceiling.
