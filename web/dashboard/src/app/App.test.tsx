@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "./App";
 
@@ -68,6 +68,6 @@ it("keeps signed-in visitors in their private workspace", async () => {
   vi.stubGlobal("fetch", fetch);
   render(<App />);
   expect(await screen.findByText("Ask your documents")).toBeInTheDocument();
-  expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/api/v1/auth/session", "/api/v1/sessions"]);
+  await waitFor(() => expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/api/v1/auth/session", "/api/v1/sessions"]));
   expect(screen.queryByRole("link", { name: "Sign in with Google" })).toBeNull();
 });
