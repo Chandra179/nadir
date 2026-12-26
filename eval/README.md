@@ -53,6 +53,11 @@ the actual metrics to assess improvement.
 
 ## Answer collection and optional Ragas scoring
 
+The optional scorer builds Pillow from a SHA-256 pinned [upstream fix](https://github.com/python-pillow/Pillow/commit/f1d7ae17507a9131ee5f7599dd045a6ef4d40e08)
+for [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9).
+Install a C compiler and Python, JPEG and zlib development headers first.
+The policy runner only needs the core dependencies.
+
 ```sh
 python -m eval collect --host "$host" --output-dir .local/answers
 # Optional, requires a judge credential
@@ -141,8 +146,13 @@ if a sentence mentions two deadlines. Add `--verify` to collect the server's
 claim diagnostics for each saved answer. This checks the response contract
 and prints verdicts without using the server's verdict as a gold label.
 
-Run signed-in account isolation tests separately before sharing company data.
+On a staging server with guest access enabled, run the isolation probe separately.
 
-The optional Ragas environment requires Pillow. Track
-[GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)
-before enabling that environment. The policy runner uses the core dependencies.
+```sh
+.local/eval/venv/bin/python -m eval.policy --host http://127.0.0.1:8200 --guest-isolation
+```
+
+It creates two temporary guests, uploads only the synthetic current policy to
+one, and checks the other cannot see its document, conversation or retrieval
+results. This uses hosted inference and deletes both guests afterward.
+Run signed-in account isolation tests separately before sharing company data.

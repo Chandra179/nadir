@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { streamURL } from "../lib/http";
+import { GuestStream } from "../lib/guestStream";
+import { isGuest, streamURL } from "../lib/http";
 import type { Turn } from "../lib/api-contract";
 
 type Options = {
@@ -13,7 +14,7 @@ type Options = {
 
 /** Owns browser subscription lifecycle for one domain Chat turn. */
 export function useTurnStream(options: Options) {
-  const sourceRef = useRef<EventSource | null>(null);
+  const sourceRef = useRef<EventSource | GuestStream | null>(null);
   const optionsRef = useRef(options);
   const lastEventIDRef = useRef(0);
   const manuallyClosedRef = useRef(false);
@@ -39,7 +40,7 @@ export function useTurnStream(options: Options) {
     lastEventIDRef.current = 0;
     const turnID = turn.turn_id;
     const url = streamURL(turn.stream_url);
-    const source = new EventSource(url);
+    const source = isGuest() ? new GuestStream(url) : new EventSource(url);
     sourceRef.current = source;
     setActiveTurnID(turnID);
     const isNewEvent = (event: Event): boolean => {

@@ -1,3 +1,4 @@
+import { isGuest } from "../../lib/http";
 import NadirMark from "../../components/NadirMark";
 import { useRef, useState } from "react";
 import Icon from "../../components/Icon";
@@ -80,6 +81,7 @@ const initial = 264;
 const key = "nadir.sidebarWidth";
 
 function savedWidth() {
+  if (isGuest()) return initial;
   try {
     const width = Number(localStorage.getItem(key));
     if (width >= min && width <= max) return width;
@@ -95,7 +97,7 @@ function SidebarDivider({ width, onResize }: {
   function resize(value: number, save = true) {
     const next = Math.max(min, Math.min(max, Math.round(value)));
     onResize(next);
-    if (save) {
+    if (save && !isGuest()) {
       try { localStorage.setItem(key, String(next)); } catch { /* Keep in memory. */ }
     }
   }

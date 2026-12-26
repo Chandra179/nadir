@@ -181,11 +181,12 @@ test("keeps PDF errors and replacement inside the mobile composer", async ({ pag
   await expect(composer.getByText(name)).toHaveCount(0);
 });
 
-test("sign-in stays accessible on narrow screens", async ({ page }) => {
+test("guest chat and Google sign-in stay accessible without a guest menu on narrow screens", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 680 });
   await page.route("**/api/v1/auth/session", (route) => route.fulfill({ json: { google: true, authenticated: false } }));
   await page.goto("/");
-  await expect(page.getByRole("textbox")).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Ask Nadir" })).toBeEditable();
+  await expect(page.getByRole("button", { name: /guest/i })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Sign in with Google" })).toBeInViewport();
 });
 

@@ -1,3 +1,4 @@
+import { streamURL } from "../../lib/http";
 import NadirMark from "../../components/NadirMark";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -25,7 +26,7 @@ function messageFrom(cause: unknown, fallback: string): string {
 
 const mobileQuery = "(max-width: 880px)";
 
-export default function WorkspacePage({ google = false }: { google?: boolean }) {
+export default function WorkspacePage({ google = false, guest = false, loginFailed = false }: { google?: boolean; guest?: boolean; loginFailed?: boolean }) {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [activeSessionID, setActiveSessionID] = useState<string | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -148,13 +149,13 @@ export default function WorkspacePage({ google = false }: { google?: boolean }) 
       setTurns(detail.turns.map(withSequence));
       setEditSequence(null);
       setEditQuery("");
-      if (push) window.history.pushState({}, "", `/sessions/${encodeURIComponent(id)}`);
+      if (!guest && push) window.history.pushState({}, "", `/sessions/${encodeURIComponent(id)}`);
     } catch (cause) {
       if (view === navigation.current) setError(messageFrom(cause, "Could not load conversation"));
     } finally {
       if (view === navigation.current) setBusy(false);
     }
-  }, [closeStream]);
+  }, [closeStream, guest]);
 
   const newChat = useCallback((push = true) => {
     ++navigation.current;
@@ -170,10 +171,11 @@ export default function WorkspacePage({ google = false }: { google?: boolean }) 
     setAttachments([]);
     setError(null);
     setSidebarOpen(false);
-    if (push) window.history.pushState({}, "", "/");
-  }, [closeStream]);
+    if (!guest && push) window.history.pushState({}, "", "/");
+  }, [closeStream, guest]);
 
   useEffect(() => {
+    if (guest) return;
     void refreshSessions();
     const id = window.location.pathname.match(/^\/sessions\/([^/]+)$/)?.[1];
     if (id) void selectSession(decodeURIComponent(id), false);
@@ -185,7 +187,7 @@ export default function WorkspacePage({ google = false }: { google?: boolean }) 
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [newChat, refreshSessions, selectSession]);
+  }, [guest, newChat, refreshSessions, selectSession]);
 
   const submit = useCallback(async (requestedQuery = query, requestedEditSequence: number | null = null) => {
     const text = requestedQuery.trim();
@@ -229,7 +231,7 @@ export default function WorkspacePage({ google = false }: { google?: boolean }) 
       const nextSessionID = turn.session_id || activeSessionID;
       if (nextSessionID && nextSessionID !== activeSessionID) {
         setActiveSessionID(nextSessionID);
-        window.history.pushState({}, "", `/sessions/${encodeURIComponent(nextSessionID)}`);
+        if (!guest) window.history.pushState({}, "", `/sessions/${encodeURIComponent(nextSessionID)}`);
       }
       if (!editing) setAttachments([]);
       setPendingTurn(null);
@@ -248,7 +250,7 @@ export default function WorkspacePage({ google = false }: { google?: boolean }) 
       if (!editing) setQuery((draft) => draft || requestedQuery);
       setError(messageFrom(cause, "Could not start turn"));
     }
-  }, [activeSessionID, attachments, blocked, busy, query, refreshSessions, startStream, turns]);
+  }, [activeSessionID, attachments, blocked, busy, guest, query, refreshSessions, startStream, turns]);
 
   const upload = useCallback(async (files: File[], replace?: string) => {
     const batch = Symbol();
@@ -371,14 +373,24 @@ export default function WorkspacePage({ google = false }: { google?: boolean }) 
       {documentsOpen && <DocumentPanel revision={documentRevision} onClose={() => setDocumentsOpen(false)} />}
 
       <div className="flex min-w-0 min-h-0 flex-1 flex-col">
-        <main className={`flex flex-col min-w-0 min-h-0 flex-1 overflow-y-auto ${mobile ? "pt-14" : ""} ${empty ? "pb-8 justify-center-safe" : ""}`}>
+        {guest && (
+          <header className="flex min-h-16 items-center justify-end pl-12 pr-3">
+            <a href={streamURL("/api/v1/auth/google")} className="shrink-0 rounded-full bg-ink px-3 py-2.5 text-xs sm:text-sm font-medium text-white hover:bg-accent-dark">
+              Sign in with Google
+            </a>
+          </header>
+        )}
+        <main className={`flex flex-col min-w-0 min-h-0 flex-1 overflow-y-auto ${mobile && !guest ? "pt-14" : ""} ${empty ? "pb-8 justify-center-safe" : ""}`}>
           <div id="reader" ref={readerRef} onScroll={({ currentTarget }) => {
             followStream.current = currentTarget.scrollHeight - currentTarget.clientHeight - currentTarget.scrollTop < 72;
           }} className={empty ? "shrink-0" : "flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain"}>
             <div id="reader-inner" className="mx-auto max-w-[768px] px-5 md:px-6 pt-8 pb-4">
+              {loginFailed && <p role="alert" className="mb-4 text-center text-sm text-danger">Google sign-in didn’t finish. You can still chat as a guest.</p>}
               {error && <div className="feedback feedback-err mb-4" role="alert">{error}</div>}
               {empty ? (
-                <div id="empty-state" className="text-center">
+                guest ? (
+                  <h1 id="empty-state" className="text-center text-[clamp(26px,3vw,36px)] font-medium tracking-tight">How can I help?</h1>
+                ) : <div id="empty-state" className="text-center">
                   <div className="flex justify-center"><NadirMark size={48} /></div>
                   <h1 className="mt-4 mb-2 text-[clamp(32px,3.1vw,48px)] leading-tight tracking-tight font-bold">Ask your documents</h1>
                   <p className="text-muted">Ask a question about your indexed notes. Open a citation to check the source.</p>
@@ -406,6 +418,7 @@ export default function WorkspacePage({ google = false }: { google?: boolean }) 
           </div>
 
           <Composer
+            guest={guest}
             query={query}
             attachments={attachments}
             busy={busy}

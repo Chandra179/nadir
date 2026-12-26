@@ -83,3 +83,19 @@ jobs:
       - run: python -m pip_audit --no-deps --disable-pip -r eval/requirements-ragas.lock
         env:
           PIP_ONLY_BINARY: ':all:'
+      # pip-audit skips source URLs. Exercise the pinned upstream fix directly.
+      - name: Install Pillow build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libjpeg-dev zlib1g-dev
+      - name: Build pinned Pillow
+        shell: bash
+        run: |
+          grep -Ei '^pillow( |==)' eval/requirements-ragas.lock > "$RUNNER_TEMP/pillow.txt"
+          python -m pip install -r "$RUNNER_TEMP/pillow.txt" 2>&1 | tee "$RUNNER_TEMP/pillow.log" || {
+            tail -15 "$RUNNER_TEMP/pillow.log" | sed 's/^/::error::/'
+            exit 1
+          }
+      - name: Verify Pillow image arithmetic
+        run: |
+          python -m unittest eval.pillow_regression
