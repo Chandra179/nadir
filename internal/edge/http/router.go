@@ -6,15 +6,17 @@ import (
 )
 
 const (
-	RouteDocuments      = "/api/v1/documents"
-	RouteDocumentsReset = "/api/v1/documents/reset"
-	RouteTurns          = "/api/v1/turns"
-	RouteTurnEvents     = "/api/v1/turns/{id}/events"
-	RouteTurnCancel     = "/api/v1/turns/{id}/cancel"
-	RouteSessions       = "/api/v1/sessions"
-	RouteSession        = "/api/v1/sessions/{id}"
-	RouteHealth         = "/api/v1/health"
-	RouteReady          = "/api/v1/ready"
+	RouteDocumentPreview = "/api/v1/documents/preview"
+	RouteVerifyClaims    = "/api/v1/turns/verify"
+	RouteDocuments       = "/api/v1/documents"
+	RouteDocumentsReset  = "/api/v1/documents/reset"
+	RouteTurns           = "/api/v1/turns"
+	RouteTurnEvents      = "/api/v1/turns/{id}/events"
+	RouteTurnCancel      = "/api/v1/turns/{id}/cancel"
+	RouteSessions        = "/api/v1/sessions"
+	RouteSession         = "/api/v1/sessions/{id}"
+	RouteHealth          = "/api/v1/health"
+	RouteReady           = "/api/v1/ready"
 )
 
 // NewRouter maps HTTP requests to the use-case transport. The method check
@@ -30,6 +32,8 @@ func NewRouter(mux *http.ServeMux, deps *dependencies) *http.ServeMux {
 			legacyNotFound(w, r)
 		}
 	})
+	mux.HandleFunc(RouteDocumentPreview, method(http.MethodGet, deps.DocumentPreview))
+	mux.HandleFunc(RouteVerifyClaims, method(http.MethodPost, deps.VerifyClaims))
 	mux.HandleFunc(RouteDocumentsReset, method(http.MethodPost, deps.ResetDocuments))
 	mux.HandleFunc(RouteTurns, method(http.MethodPost, deps.turns.StartTurn))
 	mux.HandleFunc(RouteTurnEvents, method(http.MethodGet, deps.turns.StreamTurn))

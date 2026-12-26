@@ -82,7 +82,7 @@ func (p *privateWorkspaces) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := budget.WithAccount(r.Context(), p.issuer, subject)
-	if r.Method == http.MethodPost && (r.URL.Path == api.RouteDocuments || r.URL.Path == api.RouteTurns) {
+	if r.Method == http.MethodPost && (r.URL.Path == api.RouteDocuments || r.URL.Path == api.RouteTurns || r.URL.Path == api.RouteVerifyClaims) {
 		if err := p.ledger.Check(ctx); err != nil {
 			var status interface{ HTTPStatus() int }
 			if errors.As(err, &status) {

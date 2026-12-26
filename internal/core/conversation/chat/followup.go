@@ -33,7 +33,7 @@ func challenge(query string) bool {
 	q := strings.TrimPrefix(normalizedReferenceWords(query), "please ")
 	switch strings.TrimSuffix(q, " please") {
 	case "are you certain", "is that right", "are you positive",
-		"estás seguro", "estas seguro", "estás segura", "vérifie encore", "tu es sûr", "bist du sicher", "yakin", "apakah kamu yakin", "你确定吗",
+		"estás seguro", "estas seguro", "estás segura", "vérifie encore", "tu es sûr", "bist du sicher", "tem certeza", "sei sicuro", "benar begitu", "kamu yakin", "yakin", "apakah kamu yakin", "你确定吗",
 		"you sure", "are you sure", "are you sure about that", "really", "is that correct", "is that true", "is this correct", "verify that", "verify this", "can you verify that", "check again", "double check", "double check that", "where does it say that", "where does it say this", "can you prove it", "prove it", "did you hallucinate that", "that doesn t sound right", "that sounds wrong", "that s wrong", "source", "sources":
 		return true
 	}
@@ -131,6 +131,10 @@ func (d *dependencies) retrieve(ctx context.Context, req Request, query string, 
 		filter = &scoped
 	}
 	request := search.Request{Query: query, TopK: req.TopK, Filter: filter, SkipCache: req.SkipCache || f.verify || len(f.citations) > 0}
+	if err := ctx.Err(); err != nil {
+		return search.Result{}, err
+	}
+	turn.SearchAttempts = 1
 	result, err := d.searcher.Query(ctx, request)
 	if err != nil {
 		return result, err
@@ -158,6 +162,11 @@ func (d *dependencies) retrieve(ctx context.Context, req Request, query string, 
 	if retry := f.retryQuery(query, result.Chunks, len(files) > 0); retry != "" {
 		if err := ctx.Err(); err != nil {
 			return result, err
+		}
+		turn.SearchAttempts++
+		turn.RetryReason = "weak_evidence"
+		if f.verify {
+			turn.RetryReason = "verify_previous_answer"
 		}
 		turn.RetryQuery = retry
 		request.Query, request.SkipCache = retry, true

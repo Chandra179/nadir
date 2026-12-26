@@ -30,6 +30,10 @@ type Documents struct {
 func (d *Documents) ReplaceDocument(_ context.Context, path, sha string, chunks []indexing.IndexedChunk) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if len(chunks) == 0 {
+		delete(d.files, path)
+		return nil
+	}
 	if d.files == nil {
 		d.files = make(map[string]document)
 	}
@@ -177,4 +181,15 @@ func rank(items []search.SearchCandidate, k int) []search.SearchCandidate {
 func (d *Documents) KeywordSearch(ctx context.Context, q string, k int, f *search.Filter) ([]search.SearchCandidate, error) {
 	result, err := d.HybridSearch(ctx, nil, q, k, f)
 	return result.Lexical, err
+}
+
+// DocumentPreview only exposes the active version in this guest workspace.
+func (d *Documents) DocumentPreview(_ context.Context, path, sha string) (string, error) {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	f, ok := d.files[path]
+	if !ok || f.sha != sha || len(f.chunks) == 0 {
+		return "", nil
+	}
+	return f.chunks[0].Preview, nil
 }

@@ -72,7 +72,7 @@ func TestPDFConversionUsesAgenticAndPollsHostedJob(t *testing.T) {
 					strings.Contains(err.Error(), "private corpus text") {
 					t.Fatalf("unexpected conversion error: %v", err)
 				}
-			} else if string(got) != "# One\n\n# Two" || err != nil {
+			} else if string(got) != "<!-- Page 1 -->\n# One\n\n<!-- Page 2 -->\n# Two" || err != nil {
 				t.Fatalf("markdown = %q, %v", got, err)
 			}
 			if polls.Load() != 2 {

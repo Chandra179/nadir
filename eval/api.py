@@ -87,7 +87,8 @@ class ApiClient:
                         metadata = json.loads(event.data)
                         if metadata.get("from_cache"):
                             raise CollectionError("unexpected adaptive cache hit")
-                        for key in ("answer_mode", "count", "results", "citations", "elapsed_ms", "rewritten_query", "retry_query"):
+                        for key in ("answer_mode", "count", "results", "citations", "elapsed_ms", "rewritten_query",
+                                    "retry_query", "retry_reason", "search_attempts"):
                             if key in metadata:
                                 turn[key] = metadata[key]
                     elif event.event == "token":

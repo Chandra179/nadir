@@ -193,3 +193,51 @@ test("guest session details stay accessible on narrow screens", async ({ page })
   await page.keyboard.press("Escape");
   await expect(details).toBeHidden();
 });
+
+test("previews a highlighted passage on mobile and checks claims on demand", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  await installAPI(page);
+  const file = "Notes & examples.md";
+  const answer = "The measured value was 17 [1].";
+  const passage = "Observed: 17.";
+  await page.route("**/api/v1/turns", (route) => json(route, {
+    session_id: "trial", query: "What was measured?", answer, answer_mode: "document",
+    generate: true, has_answer: true, streaming: false, top_k: 1, count: 1,
+    results: [{ file_path: file, line_start: 151, text: passage, score: 1 }],
+    citations: [{ file_path: file, source_sha: "abc", number: 1, line_start: 151, retrieval_rank: 1, chunk_index: 0, text: passage }],
+    search_attempts: 2, retry_reason: "verify_previous_answer",
+  }));
+  let checks = 0;
+  await page.route("**/api/v1/turns/verify", async (route) => {
+    checks++;
+    expect(route.request().postDataJSON()).toEqual({ session_id: "trial", query: "What was measured?", answer });
+    await json(route, { claims: [{ text: "The measured value was 17", status: "supported", reason: "The values agree.", citations: [1] }] });
+  });
+  await page.route("**/api/v1/documents/preview?*", async (route) => {
+    expect(Object.fromEntries(new URL(route.request().url()).searchParams)).toEqual({ file_path: file, source_sha: "abc" });
+    await json(route, { text: `${passage}\n${"An earlier result.\n".repeat(149)}${passage}\n${"Later data.\n".repeat(100)}` });
+  });
+  await page.goto("/");
+  await page.getByPlaceholder("Ask about your documents…").fill("What was measured?");
+  await page.getByRole("button", { name: "Send message" }).click();
+  const source = page.getByRole("link", { name: /^Source 1:/ });
+  await source.click();
+  const panel = page.getByRole("dialog", { name: "Document preview" });
+  await expect(panel.getByRole("button", { name: "Jump to citation" })).toBeVisible();
+  await expect(panel.locator("mark")).toBeInViewport();
+  await expect(panel.locator("mark")).toHaveText(passage);
+  expect(await panel.getByLabel("Document text").evaluate((el) => el.scrollTop)).toBeGreaterThan(1000);
+  expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBeTruthy();
+  await page.keyboard.press("Escape");
+  await expect(panel).not.toBeVisible();
+  await expect(source).toBeFocused();
+  expect(checks).toEqual(0);
+  await page.getByRole("button", { name: "Check claims" }).click();
+  await expect(page.getByText("The values agree.")).toBeVisible();
+  expect(checks).toEqual(1);
+  await page.getByRole("button", { name: "View source 1" }).click();
+  await expect(panel).toBeVisible();
+  await panel.getByRole("button", { name: "Close preview" }).click();
+  await page.getByText("Retrieval and generation details").click();
+  await expect(page.getByText("2 searches · Rechecked previous answer")).toBeVisible();
+});

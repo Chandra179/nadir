@@ -79,3 +79,28 @@ func TestDocumentOpeningsScoped(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, chunks)
 }
+
+func TestGuestPreviewRequiresLiveVersion(t *testing.T) {
+	ctx := t.Context()
+	var guest, other Documents
+	require.NoError(t, guest.ReplaceDocument(ctx, "a", "one", []indexing.IndexedChunk{{Preview: "private"}}))
+	check := func(d *Documents, sha, want string) {
+		t.Helper()
+		text, err := d.DocumentPreview(ctx, "a", sha)
+		require.NoError(t, err)
+		require.Equal(t, want, text)
+	}
+	check(&guest, "one", "private")
+	check(&other, "one", "")
+	require.NoError(t, guest.ReplaceDocument(ctx, "a", "two", []indexing.IndexedChunk{{Preview: "updated"}}))
+	check(&guest, "one", "")
+	check(&guest, "two", "updated")
+	require.NoError(t, guest.ReplaceDocument(ctx, "a", "three", nil))
+	check(&guest, "two", "")
+	has, err := guest.HasDocuments(ctx)
+	require.NoError(t, err)
+	require.False(t, has)
+	require.NoError(t, guest.ReplaceDocument(ctx, "a", "four", []indexing.IndexedChunk{{Preview: "restored"}}))
+	require.NoError(t, guest.DeleteAll(ctx))
+	check(&guest, "four", "")
+}

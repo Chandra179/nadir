@@ -173,3 +173,49 @@ it("formats Markdown and leaves citation-like code and untrusted images inert", 
   expect(screen.getByRole("button", { name: "1 source · 1 passage" })).toBeVisible();
   cleanup();
 });
+
+describe("Checking answer evidence", () => {
+  const cited = {
+    ...turn, answer: "The result [1].", citations: [
+      { number: 1, file_path: "notes.md", line_start: 2, text: "Data from the file.", source_sha: "v1", retrieval_rank: 1, chunk_index: 0 },
+    ],
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("uses the saved excerpt when a version is missing and escapes source text", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 404 })));
+    render(<TurnCard turn={cited} onEdit={vi.fn()} />);
+    await userEvent.click(screen.getByRole("link", { name: /^Source 1/ }));
+    const panel = within(screen.getByRole("dialog"));
+    expect(await panel.findByText(/Full document unavailable/)).toBeVisible();
+    expect(panel.getByText("Data from the file.").tagName).toBe("MARK");
+    await userEvent.click(panel.getByRole("button", { name: "Close preview" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("matches Markdown emphasis and line breaks without rendering untrusted tags", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ text: "<script>bad()</script>\nData **from**\nthe file." })));
+    render(<TurnCard turn={cited} onEdit={vi.fn()} />);
+    await userEvent.click(screen.getByRole("link", { name: /^Source 1/ }));
+    const panel = within(screen.getByRole("dialog"));
+    expect(await panel.findByText("Jump to citation")).toBeVisible();
+    expect(panel.getByText("Data **from** the file.").tagName).toBe("MARK");
+    expect(document.querySelector("script")).toBeNull();
+  });
+
+  it("only checks completed answers on demand and recovers from pending persistence", async () => {
+    const api = vi.fn().mockResolvedValueOnce(Response.json({ error: "Saving…" }, { status: 404 }))
+      .mockResolvedValueOnce(Response.json({ claims: [{ text: "An unsupported statement", status: "conflict", reason: "Inconsistent quantities.", citations: [1, 99] }] }));
+    vi.stubGlobal("fetch", api);
+    const { rerender } = render(<TurnCard turn={{ ...cited, streaming: true }} onEdit={vi.fn()} />);
+    expect(screen.queryByText("Check claims")).toBeNull();
+    rerender(<TurnCard turn={cited} onEdit={vi.fn()} />);
+    expect(api).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByText("Check claims"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Saving…");
+    await userEvent.click(screen.getByText("Retry claim check"));
+    expect(await screen.findByText("Conflict")).toBeVisible();
+    expect(screen.getByText("Inconsistent quantities.")).toBeVisible();
+    expect(screen.queryByLabelText("View source 99")).toBeNull();
+  });
+});

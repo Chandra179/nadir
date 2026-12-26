@@ -29,3 +29,15 @@ func TestStructuralEnrichmentStaysOutOfCitations(t *testing.T) {
 		}
 	}
 }
+
+func TestPageMarkersPreservePreviewAndLocations(t *testing.T) {
+	const raw = "<!-- Page 1 -->\n# Storage\n\n## Results\n\nTable 1. Latency\n\n| metric | value |\n|---|---|\n| p95 | 2 ms |\n\n<!-- Page 2 -->\n## Architecture\n\n![Figure 1](storage.png)"
+	d := NewDependencies(DependenciesConfig{Chunker: chunking.NewDependencies(chunking.DependenciesConfig{ChunkSize: 512}), Embedder: fakeEmbedder{}, StructuralEnabled: true})
+	plan, err := d.planFile(t.Context(), "paper.pdf", raw, "sha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.chunks) != 2 || plan.chunks[0].Preview != raw || plan.chunks[1].Preview != "" || plan.chunks[1].LineStart != 15 || documentTitle(raw) != "Storage" {
+		t.Fatalf("preview changed output or citation locations: %+v", plan)
+	}
+}

@@ -140,6 +140,7 @@ func (services *providers) serveWorkspace(ctx context.Context, cfg *config.Confi
 	apiConfig := api.DependenciesConfig{
 		Ingest:                  storage.Ingest,
 		DocumentVersions:        storage.DocumentVersions,
+		DocumentPreview:         storage.DocumentPreview,
 		Reset:                   storage.Reset,
 		TopK:                    cfg.Qdrant.TopK,
 		MaxTopK:                 cfg.Search.MaxTopK,
@@ -188,6 +189,11 @@ func (services *providers) serveWorkspace(ctx context.Context, cfg *config.Confi
 	chatService := chat.NewDependencies(chatConfig)
 
 	apiConfig.Chat = chatService
+	if v, ok := services.generator.(interface {
+		Verify(context.Context, string) (string, error)
+	}); ok {
+		apiConfig.Verification = v.Verify
+	}
 	return workspace{
 		handler: api.NewRouter(http.NewServeMux(), api.NewDependencies(apiConfig)),
 		drain:   chatService.Drain,

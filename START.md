@@ -16,6 +16,7 @@ and ephemeral guests. Shared company access and connectors are future work.
 | Router | Decide between direct help, clarification, upload and retrieval | The server enforces file scope |
 | Retriever | Search available versions and rank primary evidence | One extra search for weak results or verification |
 | Answer generator | Respond from supplied evidence and cite passages | No tools or external actions during generation |
+| Claim verifier | Check saved sentences against current versions of their cited passages | One optional call per check, up to 32 cited sentences. Mark unverifiable evidence uncertain. |
 | Evaluator | Replay fixed conversations and compare answers and citations | Isolated synthetic documents and explicit reporting of missing evidence |
 
 These roles run inside the existing Go service and Python evaluation tooling.

@@ -113,7 +113,7 @@ func (s *turnStream) publish(kind EventKind, text string) {
 func (ev TurnEvent) size() int64 {
 	n := len(ev.Text) + 40
 	if t := ev.Metadata; t != nil {
-		n += len(t.RetryQuery) + len(t.RewrittenQuery) + len(t.Query)
+		n += len(t.RetryReason) + len(t.RetryQuery) + len(t.RewrittenQuery) + len(t.Query)
 		for _, c := range t.Chunks {
 			n += len(c.Text) + len(c.WindowText) + len(c.Header) + len(c.FilePath) + 128
 		}

@@ -127,13 +127,30 @@ environment from the repository root.
 
 The runner verifies the inventory before use and cleans up its own session.
 It exercises a current deadline, a challenge, a switch to a retired version,
-a two-document comparison and a request for an undocumented phone number.
-Each JSON line includes the reply, retry query if available and failed checks.
-A failed check produces a nonzero exit. These deterministic checks cover
-expected duration strings, nearby citation markers, source hashes and
-abstention phrases. Manually inspect whether the authority decision is
-correct, especially if a sentence mentions both deadlines. Run separate
-account isolation tests before using shared company data.
+a comparison, a correction of a false premise and a request for an undocumented
+phone number. Each JSON line includes the reply, available retry information,
+and failed checks. A failed check produces a nonzero exit.
+
+The final record separates two measurements. Retrieval recall counts the
+expected deadline and file version pairs found in raw results, excluding the
+unanswerable step. Citation accuracy counts matching source versions and
+duration strings per inline reference in sentences containing a deadline.
+It is null if there are no such references. Missing citations fail separately.
+Manually review the authority decision and exact claim alignment, especially
+if a sentence mentions two deadlines. Add `--verify` to collect the server's
+claim diagnostics for each saved answer. This checks the response contract
+and prints verdicts without using the server's verdict as a gold label.
+
+On a staging server with guest access enabled, run the isolation probe separately.
+
+```sh
+.local/eval/venv/bin/python -m eval.policy --host http://127.0.0.1:8200 --guest-isolation
+```
+
+It creates two temporary guests, uploads only the synthetic current policy to
+one, and checks the other cannot see its document, conversation or retrieval
+results. This uses hosted inference and deletes both guests afterward.
+Run signed-in account isolation tests separately before sharing company data.
 
 The optional Ragas environment requires Pillow. Track
 [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)

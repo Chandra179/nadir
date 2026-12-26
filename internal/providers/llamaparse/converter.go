@@ -169,14 +169,18 @@ func parseMarkdown(raw json.RawMessage) ([]byte, error) {
 		return nil, fmt.Errorf("decode parse job Markdown: %w", err)
 	}
 	pages := make([]string, len(result.Pages))
+	hasText := false
 	for i, page := range result.Pages {
 		if page.Success != nil && !*page.Success {
 			return nil, fmt.Errorf("parse job failed to convert page %d", i+1)
 		}
-		pages[i] = page.Markdown
+		hasText = hasText || strings.TrimSpace(page.Markdown) != ""
+		// The chunker masks comments, preserving preview line numbers without
+		// embedding the page markers as facts.
+		pages[i] = fmt.Sprintf("<!-- Page %d -->\n%s", i+1, page.Markdown)
 	}
 	markdown := strings.Join(pages, "\n\n")
-	if strings.TrimSpace(markdown) == "" {
+	if !hasText {
 		return nil, fmt.Errorf("parse job returned empty Markdown")
 	}
 	return []byte(markdown), nil

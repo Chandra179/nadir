@@ -60,9 +60,9 @@ func rankSections(chunks []SearchCandidate, query string) {
 	overview := IsOverview(query)
 	var primary, sections, other, references []SearchCandidate
 	for _, c := range chunks {
-		heading := c.Header
+		heading := c.SectionPath
 		if heading == "" {
-			heading = c.SectionPath
+			heading = c.Header
 		}
 		parts := strings.Split(heading, " > ")
 		last := parts[len(parts)-1]

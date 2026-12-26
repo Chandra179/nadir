@@ -159,6 +159,7 @@ func TestVerifiedAccountBudgetAllowsReadsAfterExhaustion(t *testing.T) {
 	}{
 		{"alice", "POST", api.RouteDocuments, 200},
 		{"new-alice-token", "POST", api.RouteTurns, 429},
+		{"alice", "POST", api.RouteVerifyClaims, 429},
 		{"alice", "GET", api.RouteDocuments, 200},
 		{"bob", "POST", api.RouteTurns, 200},
 	} {

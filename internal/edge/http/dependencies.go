@@ -10,6 +10,7 @@ import (
 
 	"nadir/internal/core/conversation/chat"
 	conversationhistory "nadir/internal/core/conversation/history"
+	"nadir/internal/core/conversation/verification"
 	"nadir/internal/core/documents/indexing"
 	chatapi "nadir/internal/edge/http/chat"
 	historyapi "nadir/internal/edge/http/history"
@@ -18,6 +19,8 @@ import (
 // DependenciesConfig groups everything needed to construct the API
 // dependencies.
 type DependenciesConfig struct {
+	Verification     verification.Judge
+	DocumentPreview  func(context.Context, string, string) (string, error)
 	Ingest           indexing.Ingest
 	Reset            func(context.Context) error
 	DocumentVersions func(context.Context) (map[string]string, error)
@@ -43,6 +46,9 @@ type DependenciesConfig struct {
 }
 
 type dependencies struct {
+	verification            verification.Judge
+	historyReader           conversationhistory.Reader
+	documentPreview         func(context.Context, string, string) (string, error)
 	ingest                  indexing.Ingest
 	reset                   func(context.Context) error
 	documentVersions        func(context.Context) (map[string]string, error)
@@ -73,6 +79,9 @@ func NewDependencies(cfg DependenciesConfig) *dependencies {
 		readinessTimeout = readinessTimeoutDefault
 	}
 	return &dependencies{
+		verification:            cfg.Verification,
+		historyReader:           cfg.History,
+		documentPreview:         cfg.DocumentPreview,
 		ingest:                  cfg.Ingest,
 		reset:                   cfg.Reset,
 		documentVersions:        cfg.DocumentVersions,

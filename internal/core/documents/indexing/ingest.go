@@ -310,6 +310,10 @@ func (d *dependencies) planFile(ctx context.Context, filePath, text, sourceSHA s
 		})
 	}
 
+	if len(indexed) > 0 {
+		indexed[0].Preview = text
+	}
+
 	observability.Stage(d.log, "ingest_plan", "success", started, nil,
 		slog.String("path", filePath), slog.Int("chunks", len(indexed)))
 	return indexPlan{filePath: filePath, sourceSHA: sourceSHA, chunks: indexed}, nil

@@ -100,14 +100,15 @@ func (g *guests) wrap(private http.Handler) http.Handler {
 			respond.JSON(w, 401, map[string]string{"error": "Guest workspace expired"})
 			return
 		}
-		ai := r.Method == http.MethodPost && (r.URL.Path == api.RouteTurns || r.URL.Path == api.RouteDocuments)
+		turnRequest := r.URL.Path == api.RouteTurns || r.URL.Path == api.RouteVerifyClaims
+		ai := r.Method == http.MethodPost && (turnRequest || r.URL.Path == api.RouteDocuments)
 		if ai {
-			if r.URL.Path == api.RouteTurns {
+			if turnRequest {
 				e.turns++
 			} else {
 				e.uploads++
 			}
-			if (r.URL.Path == api.RouteTurns && e.turns > 20) || (r.URL.Path == api.RouteDocuments && e.uploads > 5) {
+			if (turnRequest && e.turns > 20) || (r.URL.Path == api.RouteDocuments && e.uploads > 5) {
 				g.mu.Unlock()
 				respond.JSON(w, 429, map[string]string{"error": "Guest limit reached. Sign in for a private workspace."})
 				return

@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	qdrant "github.com/qdrant/go-client/qdrant"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -229,6 +230,9 @@ func (s *dependencies) upsert(ctx context.Context, chunks []indexing.IndexedChun
 			"source_sha":   qdrantutil.StringValue(c.SourceSHA),
 			"ingested_at":  qdrantutil.StringValue(ingestedAt),
 			"active":       qdrantutil.BoolValue(active),
+		}
+		if c.Preview != "" {
+			payload["preview"] = qdrantutil.StringValue(c.Preview)
 		}
 		points[i] = &qdrant.PointStruct{
 			Id: qdrant.NewIDUUID(id),
@@ -451,7 +455,7 @@ func (s *dependencies) HybridSearch(ctx context.Context, vector []float32, query
 		Filter:         qf,
 		Params:         s.denseSearchParams(),
 		Limit:          &fetchN,
-		WithPayload:    qdrant.NewWithPayload(true),
+		WithPayload:    qdrant.NewWithPayloadExclude("preview"),
 	}
 	queries := []*qdrant.QueryPoints{denseQuery}
 	if len(sparseIdx) > 0 {
@@ -462,7 +466,7 @@ func (s *dependencies) HybridSearch(ctx context.Context, vector []float32, query
 			Using:          &sparseName,
 			Filter:         qf,
 			Limit:          &fetchN,
-			WithPayload:    qdrant.NewWithPayload(true),
+			WithPayload:    qdrant.NewWithPayloadExclude("preview"),
 		})
 	}
 
@@ -484,7 +488,7 @@ func (s *dependencies) HybridSearch(ctx context.Context, vector []float32, query
 		Query:          qdrant.NewQueryFusion(qdrant.Fusion_RRF),
 		Filter:         qf,
 		Limit:          &limit,
-		WithPayload:    qdrant.NewWithPayload(true),
+		WithPayload:    qdrant.NewWithPayloadExclude("preview"),
 	})
 	response, err := s.points.QueryBatch(ctx, &qdrant.QueryBatchPoints{
 		CollectionName: s.activeAlias,
@@ -534,7 +538,7 @@ func (s *dependencies) hybridSearchFused(ctx context.Context, vector []float32, 
 		Query:          qdrant.NewQueryFusion(qdrant.Fusion_RRF),
 		Filter:         qf,
 		Limit:          &limit,
-		WithPayload:    qdrant.NewWithPayload(true),
+		WithPayload:    qdrant.NewWithPayloadExclude("preview"),
 	})
 	if err != nil {
 		return search.HybridSearchResult{}, fmt.Errorf("hybrid search: %w", err)
@@ -570,7 +574,7 @@ func (s *dependencies) KeywordSearch(ctx context.Context, keyword string, topK i
 		Using:          &sparseName,
 		Filter:         toQdrantFilter(buildFilterConditions(filter)),
 		Limit:          &limit,
-		WithPayload:    qdrant.NewWithPayload(true),
+		WithPayload:    qdrant.NewWithPayloadExclude("preview"),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("keyword search: %w", err)
@@ -748,7 +752,7 @@ func (s *dependencies) DocumentOpenings(ctx context.Context, filter *search.Filt
 	conds := append(buildFilterConditions(filter), qdrant.NewRange("line_start", &qdrant.Range{Lte: &end}), qdrant.NewMatchInt("chunk_index", 0))
 	resp, err := s.points.Scroll(ctx, &qdrant.ScrollPoints{
 		CollectionName: s.activeAlias, Filter: toQdrantFilter(conds), Limit: &n,
-		WithPayload: qdrant.NewWithPayload(true), WithVectors: qdrant.NewWithVectors(false),
+		WithPayload: qdrant.NewWithPayloadExclude("preview"), WithVectors: qdrant.NewWithVectors(false),
 	})
 	if err != nil {
 		return nil, err
@@ -758,4 +762,34 @@ func (s *dependencies) DocumentOpenings(ctx context.Context, filter *search.Filt
 		chunks = append(chunks, chunkFromPayload(point.Payload))
 	}
 	return chunks, nil
+}
+
+// DocumentPreview reads just the Markdown field of the requested active version.
+// The SHA is the original file's hash, including when a PDF was converted.
+// Legacy points lack this field and clients can still show their cited excerpt.
+func (s *dependencies) DocumentPreview(ctx context.Context, path, sha string) (string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	s.publicationMu.Lock()
+	defer s.publicationMu.Unlock()
+	// Only the first indexed chunk holds the preview. ChunkIndex restarts
+	// in each section, so order the section starts by their source line.
+	conditions := append(documentVersionFilter(path, sha).Must, qdrant.NewMatchInt("chunk_index", 0))
+	req := &qdrant.ScrollPoints{
+		CollectionName: s.activeAlias,
+		Filter:         toQdrantFilter(conditions),
+		OrderBy:        &qdrant.OrderBy{Key: "line_start", Direction: new(qdrant.Direction_Asc)},
+		Limit:          new(uint32(1)),
+		WithPayload:    qdrant.NewWithPayloadInclude("preview"),
+		WithVectors:    qdrant.NewWithVectors(false),
+	}
+	// Allow the default 16 MiB converted document plus response framing.
+	resp, err := s.points.Scroll(ctx, req, grpc.MaxCallRecvMsgSize(17<<20))
+	if err != nil {
+		return "", err
+	}
+	if len(resp.Result) == 0 {
+		return "", nil
+	}
+	return qdrantutil.StringFromPayload(resp.Result[0].Payload, "preview"), nil
 }

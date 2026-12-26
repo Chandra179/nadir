@@ -36,6 +36,8 @@ export type Turn = {
   query: string;
   rewritten_query?: string;
   retry_query?: string;
+  retry_reason?: string;
+  search_attempts?: number;
   attached_files?: string[];
   session_id: string;
   sequence?: number;
@@ -100,4 +102,11 @@ export type DocumentsResponse = {
   count: number;
   last_import?: { completed_at: string; result: IngestResponse };
   last_import_scope: "since_process_start";
+};
+
+export type Claim = {
+  text: string;
+  status: "supported" | "unsupported" | "conflict" | "uncertain" | "uncited";
+  reason: string;
+  citations: number[];
 };
