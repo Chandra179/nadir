@@ -135,7 +135,7 @@ generator:
   context_window_tokens: 131072 # GPT-OSS context including the answer
 
 chat:
-  adaptive: false # CHAT_ADAPTIVE applies to local and signed-in workspaces. Guests always use routing.
+  adaptive: false # CHAT_ADAPTIVE applies to local and signed-in workspaces.
   # Chat use-case tuning: prompt assembly and the streaming turn lifecycle.
   max_context_tokens: 126976 # prompt builder also subtracts instructions and history
   event_buffer: 4096

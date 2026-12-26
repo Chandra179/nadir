@@ -12,12 +12,12 @@
 
 - [x] Test policy lookup, conflicting revisions, absent facts, corrections and permission isolation in an evaluation harness. Track citation accuracy separately from retrieval recall.
 - [x] Check each factual claim against its cited version. Flag unsupported statements, contradictory sources and ambiguous effective dates. Preserve page, section, table and figure references.
-- [x] Track active file and subject across turns. Handle multilingual challenges, edited turns and deleted files. Test quota exhaustion and guest versus signed-in behavior.
+- [x] Track active file and subject across turns. Handle multilingual challenges, edited turns and deleted files. Test quota exhaustion.
 - [x] Make each search observable with a bounded execution budget. Include cancellation, retry reason and attempt count.
 
 - [x] Open inline citations in a version-checked text preview and highlight the passage. Fall back to a labeled excerpt for older uploads.
 
-The [claim check](internal/edge/http/README.md) runs on demand at sentence granularity. The [policy evaluation](eval/README.md) covers synthetic documents and guest isolation. The production rollout checks below remain separate.
+The [claim check](internal/edge/http/README.md) runs on demand at sentence granularity. The [policy evaluation](eval/README.md) covers synthetic documents. The production rollout checks below remain separate.
 
 ## P0.1 — correctness and reliability
 
@@ -36,7 +36,7 @@ Use the [adaptive chat release checklist](#adaptive-chat-release-checklist) for 
 - [ ] Score answer correctness separately from retrieval and citation alignment. Fail comparisons that reverse which policy supersedes the other.
 - [ ] Add adversarial verification tests for misleading quotes, conflicting revisions and unsupported claims. Report false positives and inconclusive checks separately.
 - [ ] Replay all 100 routing prompts with adaptive chat off and on. Compare retrieval, citations and abstentions.
-- [ ] Test isolation across two signed-in accounts and guests. Verify document revocation across search, cache, history, previews and stream replay.
+- [ ] Test isolation across two signed-in accounts. Verify document revocation across search, cache, history, previews and stream replay.
 - [ ] Reproduce missed stream subscriptions under burst traffic and verify reconnect, cancellation and replay without lost or duplicate events.
 - [ ] Record baseline p50 and p95 latency, throughput, error rates, memory, CPU, token usage and cost per workload for comparison with P1.
 
@@ -57,7 +57,7 @@ Use the [adaptive chat release checklist](#adaptive-chat-release-checklist) for 
 
 ## Adaptive chat release checklist
 
-Keep `CHAT_ADAPTIVE=false` for signed-in workspaces until staging results have been reviewed. Guests always use adaptive chat.
+Keep `CHAT_ADAPTIVE=false` for signed-in workspaces until staging results have been reviewed.
 See the [test commands](eval/routing.md#hosted-evaluation) and [routing decision](docs/adr/0039-adaptive-chat.md).
 
 ### Staging comparison

@@ -8,15 +8,24 @@ import (
 	"testing"
 
 	"nadir/internal/core/conversation/history"
-	"nadir/internal/providers/memory"
 )
 
-func TestVerifyOnlySavedVersion(t *testing.T) {
-	h := &memory.History{}
-	turn := history.Turn{Query: "q", Answer: "A [1].", Citations: []history.Citation{{Number: 1, FilePath: "a", SourceSHA: "v1", Text: "A"}}}
-	if err := h.AppendTurn(t.Context(), "s", turn, "title"); err != nil {
-		t.Fatal(err)
+type verificationHistory struct {
+	history.Reader
+	turns []history.Turn
+}
+
+func (h *verificationHistory) ListTurns(_ context.Context, id string) ([]history.Turn, error) {
+	if id != "s" {
+		return nil, nil
 	}
+	return h.turns, nil
+}
+
+func TestVerifyOnlySavedVersion(t *testing.T) {
+	h := &verificationHistory{}
+	turn := history.Turn{Query: "q", Answer: "A [1].", Citations: []history.Citation{{Number: 1, FilePath: "a", SourceSHA: "v1", Text: "A"}}}
+	h.turns = append(h.turns, turn)
 	sha := "v1"
 	calls := 0
 	d := NewDependencies(DependenciesConfig{History: h, DocumentVersions: func(context.Context) (map[string]string, error) { return map[string]string{"a": sha}, nil }, Verification: func(context.Context, string) (string, error) {
@@ -40,13 +49,9 @@ func TestVerifyOnlySavedVersion(t *testing.T) {
 	sha = "v2"
 	run(body, 200, "uncertain")
 	turn.Citations = nil
-	if err := h.AppendTurn(t.Context(), "s", turn, "title"); err != nil {
-		t.Fatal(err)
-	}
+	h.turns = append(h.turns, turn)
 	run(body, 409, "")
-	if err := h.TruncateSession(t.Context(), "s", 0); err != nil {
-		t.Fatal(err)
-	}
+	h.turns = nil
 	run(body, 404, "")
 	if calls != 1 {
 		t.Fatal(calls)

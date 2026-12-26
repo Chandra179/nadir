@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -13,7 +12,6 @@ import (
 	"nadir/internal/bootstrap/middleware"
 	"nadir/internal/core/conversation/chat"
 	"nadir/internal/edge/http"
-	"nadir/internal/providers/memory"
 	qdranthistory "nadir/internal/providers/qdrant/history"
 )
 
@@ -63,19 +61,8 @@ func Run(ctx context.Context, cfg *config.Config) error {
 			return services.newWorkspace(ctx, &userCfg, true, log)
 		}, log)
 		private.issuer, private.ledger = googleIssuer, services.budget
-		guests := newGuests(services.budget, func(ctx context.Context) (workspace, error) {
-			guest := *cfg
-			guest.Documents.Paths = nil
-			guest.Documents.Mode = config.DocumentsModeUploadOnly
-			guest.Ingest = guestIngestConfig(cfg.Ingest)
-			guest.Chat.Adaptive = true // Guests can start chatting before uploading any documents.
-			guest.Chat.MaxRetainedTurns = min(guest.Chat.MaxRetainedTurns, 4)
-			guest.Enrichment.Contextual.Enabled = false
-			quiet := slog.New(slog.DiscardHandler)
-			return services.serveWorkspace(ctx, &guest, true, quiet, services.guestStorage(&guest, quiet), &memory.History{})
-		})
-		handler = login.handler(guests.wrap(private))
-		drain = func(ctx context.Context) error { return errors.Join(guests.drain(ctx), private.drain(ctx)) }
+		handler = login.handler(private)
+		drain = private.drain
 	} else {
 		local, err := services.newWorkspace(startupCtx, cfg, false, log)
 		if err != nil {
@@ -113,10 +100,10 @@ func (services *providers) newWorkspace(ctx context.Context, cfg *config.Config,
 	if err != nil {
 		return workspace{}, fmt.Errorf("workspace storage: %w", err)
 	}
-	return services.serveWorkspace(ctx, cfg, private, log, storage, nil)
+	return services.serveWorkspace(ctx, cfg, private, log, storage)
 }
 
-func (services *providers) serveWorkspace(ctx context.Context, cfg *config.Config, private bool, log *slog.Logger, storage *workspaceStorage, guest *memory.History) (workspace, error) {
+func (services *providers) serveWorkspace(ctx context.Context, cfg *config.Config, private bool, log *slog.Logger, storage *workspaceStorage) (workspace, error) {
 	chatConfig := chat.DependenciesConfig{
 		Adaptive: cfg.Chat.Adaptive, HasDocuments: storage.HasDocuments,
 		Searcher:             storage.Searcher,
@@ -157,10 +144,7 @@ func (services *providers) serveWorkspace(ctx context.Context, cfg *config.Confi
 		Log:                     log,
 	}
 
-	if guest != nil {
-		chatConfig.History = guest
-		apiConfig.History = guest
-	} else if cfg.History.Enabled {
+	if cfg.History.Enabled {
 		h, err := qdranthistory.NewDependencies(qdranthistory.DependenciesConfig{
 			Clients:      services.clients,
 			Collection:   cfg.History.Collection,
@@ -198,12 +182,4 @@ func (services *providers) serveWorkspace(ctx context.Context, cfg *config.Confi
 		handler: api.NewRouter(http.NewServeMux(), api.NewDependencies(apiConfig)),
 		drain:   chatService.Drain,
 	}, nil
-}
-
-func guestIngestConfig(c config.IngestConfig) config.IngestConfig {
-	c.MaxFileBytes = min(c.MaxFileBytes, 16<<20)
-	c.MaxUploadBytes = min(c.MaxUploadBytes, max(c.MaxFileBytes, c.MaxPDFBytes)+1_000_000)
-	c.MaxChunksPerFile = min(c.MaxChunksPerFile, memory.MaxGuestChunks)
-	c.Workers = 1
-	return c
 }

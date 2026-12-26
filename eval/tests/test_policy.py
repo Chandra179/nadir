@@ -1,12 +1,11 @@
 import json
 import unittest
-from unittest.mock import patch
 
 import httpx
 
 from eval.api import ApiClient, CollectionError
 from eval.dataset import corpus_hashes
-from eval.policy import CORPUS, CURRENT, OLD, STEPS, assess, evaluate, isolation, verify_answer
+from eval.policy import CORPUS, CURRENT, OLD, STEPS, assess, evaluate, verify_answer
 
 
 class PolicyTests(unittest.TestCase):
@@ -87,42 +86,3 @@ class PolicyApiTests(unittest.IsolatedAsyncioTestCase):
         claim.update(status="supported", citations=[3])
         with self.assertRaises(CollectionError):
             await check()
-
-    async def test_guest_isolation_and_cleanup(self):
-        for leak in (False, True):
-            keys = iter(["a", "b"])
-            removed = []
-
-            def handle(request):
-                key = request.headers.get("X-Nadir-Guest")
-                path = request.url.path
-                if path.endswith("/auth/guest"):
-                    if request.method == "POST":
-                        return httpx.Response(201, json={"key": next(keys)})
-                    removed.append(key)
-                    return httpx.Response(204)
-                if path.endswith("/ready"):
-                    return httpx.Response(200, json={"ready": True})
-                if path.endswith("/documents"):
-                    if request.method == "POST":
-                        self.assertEqual(key, "a")
-                        self.assertIn((CORPUS / CURRENT).read_bytes(), request.content)
-                        return httpx.Response(200, json={"processed": 1})
-                    doc = dict(file_path=CURRENT, source_sha=corpus_hashes(CORPUS)[CURRENT])
-                    return httpx.Response(200, json={"documents": [doc] if key == "a" else []})
-                if path.endswith("/sessions/demo"):
-                    if key == "b" and not leak:
-                        return httpx.Response(404)
-                    return httpx.Response(200, json={"turns": [{"query": STEPS[0][0]}]})
-                self.assertEqual(path, "/api/v1/turns")
-                if key == "b":
-                    return httpx.Response(200, json={"count": 0})
-                return httpx.Response(200, json={"session_id": "demo", "has_answer": True, "answer": "15 minutes"})
-
-            with patch("eval.policy.ApiClient", side_effect=lambda host: ApiClient(host, transport=httpx.MockTransport(handle))):
-                if leak:
-                    with self.assertRaises(CollectionError):
-                        await isolation("http://nadir")
-                else:
-                    await isolation("http://nadir")
-            self.assertEqual(removed, ["b", "a"])

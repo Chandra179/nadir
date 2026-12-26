@@ -1,11 +1,9 @@
 """Black-box acceptance checks for a synthetic company notebook."""
 import argparse
 import asyncio
-from contextlib import asynccontextmanager
 import json
 import re
 from pathlib import Path
-from urllib.parse import quote
 
 from eval.api import ApiClient, CollectionError
 from eval.dataset import corpus_hashes, verify_corpus
@@ -24,7 +22,6 @@ STEPS = (
 )
 MARKER = re.compile(r"\[\s*(\d+(?:\s*,\s*\d+)*)\s*\]")
 DURATION = re.compile(r"\b(\d+)\s*min(?:ute)?s?\b", re.I)
-GUEST = "/api/v1/auth/guest"
 
 
 def durations(text):
@@ -111,40 +108,6 @@ async def verify_answer(client, session, query, answer, turn, expected):
     return claims
 
 
-@asynccontextmanager
-async def guest(client):
-    try:
-        created = await client.request("POST", GUEST, allowed=(201,))
-        if not created.get("key"):
-            raise CollectionError("guest creation returned no key")
-        client.client.headers["X-Nadir-Guest"] = created["key"]
-        try:
-            yield client
-        finally:
-            await client.request("DELETE", GUEST, allowed=(204,))
-    finally:
-        await client.close()
-
-
-async def isolation(host):
-    # Use two throwaway guests. Never query a session the harness did not create.
-    async with guest(ApiClient(host)) as owner, guest(ApiClient(host)) as other:
-        await owner.request("POST", "/api/v1/documents",
-                            files={"files": (CURRENT, (CORPUS / CURRENT).read_bytes(), "text/markdown")})
-        verify_corpus(await owner.provenance(), {CURRENT: corpus_hashes(CORPUS)[CURRENT]})
-        query = STEPS[0][0]
-        turn, _ = await owner.turn(query, 0)
-        session = turn["session_id"]
-        await wait_saved(owner, session, query)
-        verify_corpus(await other.provenance(), {})
-        await other.request("GET", "/api/v1/sessions/" + quote(session, safe=""), allowed=(404,))
-        probe = await other.request("POST", "/api/v1/turns", json={
-            "query": query, "generate": False, "skip_cache": True,
-        })
-        if probe.get("count") != 0 or probe.get("results") or probe.get("citations") or probe.get("answer"):
-            raise CollectionError("unexpected content in empty guest workspace")
-
-
 async def run(host, delay, verify=False):
     client = ApiClient(host)
     failures = 0
@@ -193,10 +156,5 @@ if __name__ == "__main__":
     parser.add_argument("--host", required=True)
     parser.add_argument("--delay", type=float, default=0)
     parser.add_argument("--verify", action="store_true", help="also request claim diagnostics")
-    parser.add_argument("--guest-isolation", action="store_true", help="run only the two-guest isolation check")
     args = parser.parse_args()
-    if args.guest_isolation:
-        asyncio.run(isolation(args.host))
-        print(json.dumps({"guest_isolation": "passed"}))
-    else:
-        raise SystemExit(asyncio.run(run(args.host, args.delay, args.verify)))
+    raise SystemExit(asyncio.run(run(args.host, args.delay, args.verify)))

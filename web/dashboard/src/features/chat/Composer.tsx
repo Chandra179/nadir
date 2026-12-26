@@ -10,7 +10,6 @@ export type Attachment = {
 };
 
 type Props = {
-  guest?: boolean;
   query: string;
   attachments: Attachment[];
   busy: boolean;
@@ -26,7 +25,6 @@ type Props = {
 };
 
 export default function Composer({
-  guest,
   query,
   attachments,
   busy,
@@ -75,7 +73,7 @@ export default function Composer({
         className="mx-auto max-w-[720px]"
         onSubmit={(event) => { event.preventDefault(); onSubmit(); }}
       >
-        <div className={guest ? "composer-box guest-composer grid grid-cols-[auto_1fr_auto] items-center gap-x-2 p-2" : "composer-box px-4 pt-3 pb-2"}>
+        <div className="composer-box px-4 pt-3 pb-2">
           <div id="composer-attachments" aria-live="polite" className="col-span-full flex flex-wrap gap-2 min-w-0 max-h-[26dvh] overflow-y-auto not-empty:mb-2">
             {attachments.map(({ name, batch, indexing, error, retryFile }) => (
               <div key={name} className={`flex w-fit max-w-[min(100%,18rem)] items-center gap-2 rounded-xl border p-1.5 ${error ? "bg-red-50 border-red-200" : "bg-panel border-line"}`}>
@@ -111,16 +109,16 @@ export default function Composer({
           </div>
           <textarea
             ref={inputRef}
-            aria-label={guest ? "Ask Nadir" : "Ask about your documents"}
+            aria-label="Ask about your documents"
             value={query}
             onChange={(event) => onQueryChange(event.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder={guest ? "Ask Nadir…" : "Ask about your documents…"}
+            placeholder="Ask about your documents…"
             rows={1}
             required
-            className={`w-full min-w-0 resize-none bg-transparent outline-none text-base min-h-10 placeholder:text-muted max-h-[160px] ${guest ? "col-start-2 row-start-2 py-2 leading-6" : "leading-[1.6] pb-2.5"}`}
+            className={`w-full min-w-0 resize-none bg-transparent outline-none text-base min-h-10 placeholder:text-muted max-h-[160px] leading-[1.6] pb-2.5`}
           />
-          <div className={guest ? "contents" : "flex items-center gap-2"}>
+          <div className="flex items-center gap-2">
             <div className="col-start-1 row-start-2 flex items-center">
               <button
                 type="button"
@@ -130,7 +128,7 @@ export default function Composer({
                 title="Add files (PDF or Markdown)"
                 className="h-10 px-2 rounded-xl text-muted text-sm flex items-center gap-2 hover:bg-wash hover:text-accent transition"
               >
-                <Icon name="Paperclip" size={guest ? 21 : 18} />{!guest && " Add files"}
+                <Icon name="Paperclip" size={18} /> Add files
               </button>
               <input
                 id="document-picker"
@@ -147,11 +145,11 @@ export default function Composer({
                   replacement.current = undefined;
                 }}
               />
-              {!guest && <span className="text-xs text-muted">PDF · MD</span>}
+              <span className="text-xs text-muted">PDF · MD</span>
             </div>
             <button
               type={stopMode ? "button" : "submit"}
-              disabled={!stopMode && (blocked || (guest && !query.trim()))}
+              disabled={!stopMode && blocked}
               onClick={stopMode ? onStop : undefined}
               aria-label={stopMode ? "Stop response" : "Send message"}
               className="col-start-3 row-start-2 ml-auto disabled:opacity-40 size-9 rounded-full bg-accent text-white flex items-center justify-center hover:bg-accent-dark transition"
@@ -160,9 +158,9 @@ export default function Composer({
             </button>
           </div>
         </div>
-        {!guest && <div id="composer-hint" className="text-center text-[12px] text-muted mt-2">
+        <div id="composer-hint" className="text-center text-[12px] text-muted mt-2">
           Check citations against your notes. Nadir cannot observe live system state.
-        </div>}
+        </div>
       </form>
     </div>
   );
