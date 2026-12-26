@@ -83,3 +83,9 @@ jobs:
       - run: python -m pip_audit --no-deps --disable-pip -r eval/requirements-ragas.lock
         env:
           PIP_ONLY_BINARY: ':all:'
+      # pip-audit skips source URLs. Exercise the pinned upstream fix directly.
+      - name: Verify Pillow image arithmetic
+        run: |
+          grep -Ei '^pillow( |==)' eval/requirements-ragas.lock > "$RUNNER_TEMP/pillow.txt"
+          python -m pip install -r "$RUNNER_TEMP/pillow.txt"
+          python -m unittest eval.pillow_regression

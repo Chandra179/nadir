@@ -5,7 +5,7 @@
 ## Before P0 — correctness and maintenance
 
 - [x] Fix follow-up scope on file switches, distinguish question from actual searches and show only used citations as answer sources.
-- [ ] Resolve the optional Ragas audit once Pillow ships a fix for GHSA-rr9w-vmjp-9cg9. The dashboard audit is clean.
+- [ ] Replace the optional Ragas Pillow source pin with a PyPI release fixing GHSA-rr9w-vmjp-9cg9 once available. The dashboard audit is clean.
 - [ ] Keep the adaptive release checklist below as the gate for signed-in routing.
 
 ## P0 — trustworthy answers
