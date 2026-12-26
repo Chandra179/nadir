@@ -37,7 +37,7 @@ ingest:
 qdrant:
   url: "" # set QDRANT_URL to the hosted HTTPS cluster URL
   collection: "documents_chunks_reading"
-  top_k: 5
+  top_k: 12
   prefetch_mul: 5  # store-level candidate multiplier for hybrid search legs
   # HNSW tuning, documents collection only. 0 keeps the Qdrant default (m=16,
   # ef_construct=100). Build values apply to collections created afterwards
@@ -69,7 +69,7 @@ search:
   max_fragments: 16
   max_concurrent_fragments: 8
   max_top_k: 50
-  max_chunks_per_file: 3
+  max_chunks_per_file: 12
   fusion:
     enabled: false # enable only after current retrieval evidence supports the candidate policy
     rrf_k: 60
@@ -108,6 +108,7 @@ gates:
     queue_timeout: 10s
 
 enrichment:
+  structural: true # add document and section context to search inputs only
   # Index-time LLM enrichment (one hosted call per chunk, zero
   # query-time latency). Changing these requires a reindex to take effect.
   request_timeout: 120s
@@ -130,13 +131,13 @@ generator:
   model: "openai/gpt-oss-20b"  # low reasoning effort, no automatic fallback
 
   request_timeout: 120s
-  max_output_tokens: 512 # bound answer generation; prevents an unending stream
-  context_window_tokens: 4096 # local prompt budget, independent of the hosted model window
+  max_output_tokens: 4096 # bound answer generation; prevents an unending stream
+  context_window_tokens: 131072 # GPT-OSS context including the answer
 
 chat:
   adaptive: false # CHAT_ADAPTIVE applies to local and signed-in workspaces. Guests always use routing.
   # Chat use-case tuning: prompt assembly and the streaming turn lifecycle.
-  max_context_tokens: 1600  # estimated token budget for retrieved chunks
+  max_context_tokens: 126976 # prompt builder also subtracts instructions and history
   event_buffer: 4096
   max_event_log_bytes: 1048576   # 1 MiB replay log per turn
   max_retained_turns: 64
@@ -150,7 +151,7 @@ rewriter:
   # original question. First turns skip rewriting, and rewrite failure falls
   # back to the raw query. An attempted rewrite costs one extra LLM call.
   enabled: true
-  turns: 2           # prior turns fed to the rewriter
+  turns: 6           # prior turns fed to the rewriter
   request_timeout: 8s
   addr: "https://api.groq.com/openai/v1"
   api_key_env: "GROQ_API_KEY"

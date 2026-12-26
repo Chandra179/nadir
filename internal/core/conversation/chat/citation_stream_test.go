@@ -165,3 +165,11 @@ func TestSectionQualifiedVerbatimPropertyUsesItsActualSource(t *testing.T) {
 		}
 	}
 }
+
+func TestSplitWideCitation(t *testing.T) {
+	s := citationStream{citations: []Citation{{Number: 2}}}
+	got := s.push("Amber【") + s.push("2") + s.push("】 and 【注】") + s.flush()
+	if got != "Amber[2] and 【注】" {
+		t.Fatal(got)
+	}
+}

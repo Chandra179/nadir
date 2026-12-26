@@ -266,9 +266,17 @@ func (d *dependencies) planFile(ctx context.Context, filePath, text, sourceSHA s
 
 	// Contextual text per chunk: static path/header prefix, optionally
 	// enriched with an LLM-written intro.
+	var title string
+	if d.structural {
+		title = documentTitle(text)
+	}
 	ctxTexts := make([]string, len(chunks))
 	for i, c := range chunks {
-		ctxTexts[i] = d.contextualText(ctx, text, c, d.chunker.ContextualText(c))
+		base := d.chunker.ContextualText(c)
+		if d.structural {
+			base = structuralText(title, c, base)
+		}
+		ctxTexts[i] = d.contextualText(ctx, text, c, base)
 	}
 
 	embedInputs := make([]string, len(chunks))

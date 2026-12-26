@@ -37,8 +37,9 @@ class ApiClient:
         if not isinstance(result, dict):
             raise CollectionError("API response must be an object")
         if method == "POST" and path == "/api/v1/turns":
-            # Only this request mints a session; no existing ID is supplied.
-            if isinstance(result.get("session_id"), str) and result["session_id"]:
+            # Only first turns own new sessions. Never register an unexpected follow-up ID.
+            new_session = not kwargs.get("json", {}).get("session_id")
+            if new_session and isinstance(result.get("session_id"), str) and result["session_id"]:
                 self.sessions.add(result["session_id"])
             if result.get("turn_id") and (result.get("streaming") or result.get("stream_url")):
                 self.active_turns.add(result["turn_id"])
@@ -54,10 +55,11 @@ class ApiClient:
             inventory = await self.request("GET", "/api/v1/documents")
         return {"host": self.host, "readiness": ready, "corpus_inventory": inventory}
 
-    async def turn(self, query, top_k, *, session_id="", allow_empty=False):
+    async def turn(self, query, top_k, *, session_id="", allow_empty=False, attached_files=()):
         async with asyncio.timeout(self.timeout):
             turn = await self.request("POST", "/api/v1/turns", json={
                 **({"session_id": session_id} if session_id else {}),
+                **({"attached_files": list(attached_files)} if attached_files else {}),
                 "query": query, "top_k": top_k, "generate": True, "skip_cache": True,
             })
             if session_id and turn.get("session_id") != session_id:

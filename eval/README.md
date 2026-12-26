@@ -78,3 +78,39 @@ coverage and `fully_scored` before comparing means. Failed or undefined scores
 are excluded from means. Execution errors exit nonzero.
 
 Use [Locust](../benchmark/README.md) for performance.
+
+## Multi-turn document checks
+
+Upload both [conversation fixtures](conversation_corpus) unchanged to an isolated
+staging workspace with history enabled. Each synthetic paper cites the other as a
+distractor. Use a fresh index for each enrichment setting. Do not reuse a
+collection indexed before changing enrichment, even if its source hashes match.
+
+Run these commands from the repository root with the evaluation environment active.
+
+```sh
+host=http://127.0.0.1:8200
+mkdir -p .local/conversation
+# First use RERANKER_ENABLED=false and CONTEXTUAL_ENABLED=false.
+python -m eval.conversation --host "$host" --output .local/conversation/base.json
+# Restart with RERANKER_ENABLED=true on the same corpus.
+python -m eval.conversation --host "$host" --baseline .local/conversation/base.json --output .local/conversation/ranked.json
+# Restart with both flags true and upload the fixtures into a fresh collection.
+python -m eval.conversation --host "$host" --baseline .local/conversation/ranked.json --output .local/conversation/enriched.json
+```
+
+Use `--delay 16` to pause 16 seconds between turns on rate-limited accounts.
+The runner checks inventory hashes, sends six generated requests in a single
+session using the server's default retrieval depth, waits for history between
+turns, bypasses the search cache and removes the test session. Only the first
+and fourth requests attach a file. Inference, reranking and enrichment may
+incur charges. The readiness probes report enabled services but cannot prove
+that a specific call succeeded or a stored chunk was enriched.
+
+A completed run writes its report even when a check fails and returns nonzero
+on failures. Compare changed checks and total request latency across runs.
+The checks look for expected terms, admitted evidence, inline citation numbers
+and file version scope. Review answers and citations manually for claim accuracy,
+including whether verification actually corrected any previous mistake.
+A passing keyword check alone cannot establish correctness. Repeat on larger
+representative documents before drawing performance conclusions.

@@ -10,11 +10,11 @@ This guide covers the default retrieval pipeline and optional adaptive chat. The
 
 | Step | Decision or algorithm | Implementation |
 |---|---|---|
-| 01 | React submits the query, session, optional edit position and attached filenames. The API defaults to five results and clamps requests to 50. | [WorkspacePage](../../web/dashboard/src/features/workspace/WorkspacePage.tsx) · [StartTurn HTTP handler](../../internal/edge/http/chat/search.go) |
+| 01 | React submits the query, session, optional edit position and attached filenames. The API defaults to twelve results and clamps requests to 50. | [WorkspacePage](../../web/dashboard/src/features/workspace/WorkspacePage.tsx) · [StartTurn HTTP handler](../../internal/edge/http/chat/search.go) |
 | 02 | In hosted mode, the verified Google identity selects a workspace. The server derives a collection suffix from the first 16 bytes of SHA-256 over the issuer, a zero byte and the subject. Documents, cache and history each get separate namespaces. Edits prune the old tail. Mutation checks prevent a late answer from restoring deleted history. | [Workspace scoping](../../internal/bootstrap/server/workspaces.go) · [History mutations](../../internal/core/conversation/chat/mutations.go) |
 | 03 | Reject an empty question. For generated turns, a rule checks requests for live system observations. Nadir cannot observe those systems. Retrieval-only calls bypass the adaptive decision and still search. | [StartTurn](../../internal/core/conversation/chat/service.go) · [Live-state guard](../../internal/core/conversation/chat/capabilities.go) |
-| 04A | With the switch off, search follows every eligible question. Follow-ups can reuse an explicitly identified subject or invoke Qwen with the last two turns. A failed rewrite falls back to the original query. | [rewriteQuery](../../internal/core/conversation/chat/service.go) · [Subject resolution](../../internal/core/conversation/chat/reference.go) · [Qwen adapter](../../internal/providers/chatcompletion/rewriter.go) |
-| 04B | With the switch on, a Qdrant scroll requests at most one active point without fetching vectors or payloads. An inventory error ends the turn. With documents available, an explicit filter or attachment forces scoped retrieval. Otherwise the answer model may request one search. | [HasDocuments](../../internal/providers/qdrant/documents/store_qdrant.go) · [route, decide and retrieveOnce](../../internal/core/conversation/chat/adaptive.go) |
+| 04A | With the switch off, search follows every eligible question. Follow-ups can reuse an explicitly identified subject or invoke Qwen with the last six turns. A failed rewrite falls back to the original query. | [rewriteQuery](../../internal/core/conversation/chat/service.go) · [Subject resolution](../../internal/core/conversation/chat/reference.go) · [Qwen adapter](../../internal/providers/chatcompletion/rewriter.go) |
+| 04B | With the switch on, a Qdrant scroll requests at most one active point without fetching vectors or payloads. An inventory error ends the turn. With documents available, an explicit filter or attachment forces scoped retrieval. Otherwise the answer model may request one search. | [HasDocuments](../../internal/providers/qdrant/documents/store_qdrant.go) · [route, decide and retrieveGrounded](../../internal/core/conversation/chat/adaptive.go) |
 | 05 | Direct answers use the same model stream that made the decision. The model can prefix its reply with `<clarify>` or `<upload>`. The application strips the prefix and keeps the resulting mode. A forced document request in an empty index gets an immediate upload message. | [Conversation instructions and prefix parser](../../internal/core/conversation/chat/adaptive.go) · [TurnCard](../../web/dashboard/src/features/chat/TurnCard.tsx) |
 | 06 | Retrieval embeds the question, tests cache eligibility and searches when needed. The cache holds ranked passages. Generation still runs on a cache hit when the answer requires it. | [Query and multiSearch](../../internal/core/retrieval/search/search.go) |
 | 07 | Ranked evidence feeds the prompt. Deterministic comparison, address and condition checks can return an answer or decline before generation. Otherwise GPT-OSS receives the grounded prompt without tools. No separate judge runs during chat. | [prepareGrounded](../../internal/core/conversation/chat/service.go) · [Prompt](../../internal/core/conversation/chat/prompt.go) · [Comparison](../../internal/core/conversation/chat/comparison.go) · [Condition checks](../../internal/core/conversation/chat/condition.go) |
@@ -22,7 +22,7 @@ This guide covers the default retrieval pipeline and optional adaptive chat. The
 
 ### What makes the routing decision?
 
-Let **A** mean that at least one indexed passage is available, **F** that the turn supplies a filter or attachments, and **T** that the model requested a valid document search. For adaptive generated turns that pass the initial checks, the search condition is
+Let **A** mean that at least one indexed passage is available, **F** that the turn supplies a filter, attachments or a recognized challenge to a prior document answer, and **T** that the model requested a valid document search. For adaptive generated turns that pass the initial checks, the search condition is
 
 $$
 \mathrm{search}=A\land(F\lor T).
@@ -48,7 +48,7 @@ The [provider adapter](../../internal/providers/chatcompletion/generator.go) imp
 
 1. **Intake.** Compare the file path and SHA-256 of its bytes with the active version. Skip unchanged data. Markdown works directly. PDF conversion is optional. [Ingestion and retry logic](../../internal/core/documents/indexing/ingest.go)
 2. **Recursive splitting.** Split sections at paragraph, newline, sentence and space boundaries before falling back to fixed spans. The target is 512 Unicode code points with up to 64 reused. A hard split advances by **512 − 64 = 448**. Natural boundaries vary. For sections up to 1,024 code points, the full section may accompany the smaller search chunk as answer context. [Section windows](../../internal/core/documents/chunking/chunker_recursive.go) · [Split ranges](../../internal/core/documents/chunking/split_ranges.go)
-3. **Representation.** Include path and heading context. Apply the document prefix to the dense input. Cloudflare Workers AI returns a 768-dimensional EmbeddingGemma vector. The lexical representation uses the full contextual text without the dense task prefix. [Embedding preparation](../../internal/core/documents/indexing/ingest.go) · [Sparse vectors](../../internal/providers/qdrant/documents/store_qdrant.go)
+3. **Representation.** Include path and heading context. Structural enrichment adds title, section ancestry and section roles to search inputs while preserving verbatim citation text. Apply the document prefix to the dense input. Cloudflare Workers AI returns a 768-dimensional EmbeddingGemma vector. The lexical representation uses the full contextual text without the dense task prefix. [Embedding preparation](../../internal/core/documents/indexing/ingest.go) · [Sparse vectors](../../internal/providers/qdrant/documents/store_qdrant.go)
 4. **Publication.** A UUIDv5 identifies each chunk from its namespace, path, source hash, starting line and chunk index. Stage inactive points, activate the new version, then retire stale points. A published change invalidates retrieval cache entries even if cleanup requires a retry. [ReplaceDocument and pointID](../../internal/providers/qdrant/documents/store_qdrant.go) · [Cache mutation guard](../../internal/core/retrieval/cache/service.go)
 
 ### B1 · Prepare the query and test the cache
@@ -91,17 +91,17 @@ A wins this example. **0.750 measures rank agreement.** It gives no probability 
 
 With five requested results, [multiSearch](../../internal/core/retrieval/search/search.go) asks for **5 × 3 = 15** fused candidates per fragment. The [store](../../internal/providers/qdrant/documents/store_qdrant.go) prefetches up to **15 × 5 = 75** from each available leg. These are limits. The final result can be smaller.
 
-For each [chunk key](../../internal/core/retrieval/search/types.go) of path, starting line and chunk index, keep the maximum score across fragments. Sort descending with a key tie-break, admit at most three per file, then take five overall. With one matching file, at most three survive.
+For each [chunk key](../../internal/core/retrieval/search/types.go) of path, starting line and chunk index, keep the maximum score across fragments. Section-aware ranking promotes the abstract and opening sections for overview questions. An independent lookup includes early section starts even when the query has no subject keywords. The default limit is twelve results overall and twelve per file. Optional reranking sees a wider pool before the final cap.
 
 ### C1–C4 · Fit, cite and stream
 
 Let **F** here be the token estimate for the grounded instructions, reference hints, question and answer framing. The [prompt builder](../../internal/core/conversation/chat/prompt.go) computes
 
 $$
-B=\min(1600,4096-512-64-F).
+B=\min(126976,131072-4096-64-F).
 $$
 
-A negative remainder triggers a budget error. For **F = 2,200**, the available evidence budget is **1,320 tokens**. The separate adaptive decision reserves 256 tokens for its own template and tool schema, then admits recent exchanges within the remaining window. The window constrains both calls independently.
+A negative remainder triggers a budget error. For **F = 2,200**, the available evidence budget is **124,712 tokens**. The separate adaptive decision reserves 256 tokens for its own template and tool schema, then admits recent exchanges within the remaining window. The window constrains both calls independently.
 
 The estimator takes the larger of a lexical count and the UTF-8 byte length divided by three rounded up. It packs citations in rank order. If the next passage is too large, binary search finds a shorter prefix that fits with its source label and truncation marker. Packing stops there. The model and reader see the same admitted evidence. [Citation stream handling](../../internal/core/conversation/chat/citation_stream.go) corrects some unambiguous attribution errors without checking all claims.
 

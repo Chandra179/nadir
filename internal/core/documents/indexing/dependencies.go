@@ -44,6 +44,7 @@ type DependenciesConfig struct {
 	Gates             func(context.Context) (func(), error)
 	DestructiveGate   func(context.Context) (func(), error)
 	ContextualEnabled bool
+	StructuralEnabled bool
 	Retry             RetryConfig
 	Workers           int
 	MaxFileBytes      int64
@@ -75,6 +76,7 @@ type dependencies struct {
 	maxInputChars   int
 	enrich          enrichment.Enricher
 	contextual      bool
+	structural      bool
 	maxFileBytes    int64
 	maxPDFBytes     int64
 	embedBatchSize  int
@@ -123,6 +125,7 @@ func NewDependencies(cfg DependenciesConfig) *dependencies {
 		cache:           cfg.CacheInvalidator,
 		enrich:          cfg.Enricher,
 		contextual:      cfg.ContextualEnabled,
+		structural:      cfg.StructuralEnabled,
 		converter:       cfg.DocumentConverter,
 		reset:           cfg.Reset,
 		clearCache:      cfg.ClearCache,

@@ -57,3 +57,25 @@ func TestGuestChats(t *testing.T) {
 	_, err = a.GetSession(ctx, s.ID)
 	require.Error(t, err)
 }
+
+func TestDocumentOpeningsScoped(t *testing.T) {
+	ctx := t.Context()
+	var d Documents
+	for _, path := range []string{"a", "b"} {
+		require.NoError(t, d.ReplaceDocument(ctx, path, "sha", []indexing.IndexedChunk{
+			{Header: "Abstract", Text: "Primary", LineStart: 2},
+			{Header: "Abstract", Text: "Second", LineStart: 3, ChunkIndex: 1},
+			{Header: "References", Text: "Citation", LineStart: 98},
+		}))
+	}
+	filter := &search.Filter{AttachedFiles: []string{"a"}, SourceSHA: "sha"}
+	chunks, err := d.DocumentOpenings(ctx, filter, 48, 5)
+	require.NoError(t, err)
+	require.Len(t, chunks, 1)
+	require.Equal(t, "a", chunks[0].FilePath)
+	require.Equal(t, "Primary", chunks[0].Text)
+	filter.SourceSHA = "stale"
+	chunks, err = d.DocumentOpenings(ctx, filter, 48, 5)
+	require.NoError(t, err)
+	require.Empty(t, chunks)
+}

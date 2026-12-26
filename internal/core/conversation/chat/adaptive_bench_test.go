@@ -77,7 +77,7 @@ func BenchmarkRoutingContext(b *testing.B) {
 			req := Request{SessionID: "test", Query: "And where does it meet?"}
 			b.ReportAllocs()
 			for b.Loop() {
-				in, err := d.conversation(b.Context(), req, true, &Turn{})
+				in, err := d.conversation(b.Context(), req, true, &Turn{}, &followup{})
 				if err != nil || len(in.History) != turns {
 					b.Fatalf("history length=%d err=%v", len(in.History), err)
 				}

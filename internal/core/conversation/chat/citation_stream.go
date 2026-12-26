@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // citationStream corrects only a uniquely identifiable verbatim attribution.
@@ -23,11 +24,20 @@ func (s *citationStream) push(text string) string {
 	var out strings.Builder
 	for len(text) > 0 {
 		if s.marker != "" {
-			b := text[0]
-			text = text[1:]
+			b, size := utf8.DecodeRuneInString(text)
+			text = text[size:]
 			s.marker += string(b)
-			if b == ']' {
-				out.WriteString(s.correct(s.marker))
+			wide := strings.HasPrefix(s.marker, "【")
+			if (wide && b == '】') || (!wide && b == ']') {
+				marker := s.marker
+				if wide {
+					// GPT-OSS sometimes produces full-width citation brackets.
+					normalized := "[" + strings.TrimSuffix(strings.TrimPrefix(marker, "【"), "】") + "]"
+					if citationMarker.MatchString(normalized) && len(s.citations) > 0 {
+						marker = normalized
+					}
+				}
+				out.WriteString(s.correct(marker))
 				if strings.TrimSpace(s.clause) != "" && strings.TrimSpace(s.clause) != "," {
 					s.previousClause = s.clause
 				}
@@ -39,7 +49,7 @@ func (s *citationStream) push(text string) string {
 			}
 			continue
 		}
-		i := strings.IndexByte(text, '[')
+		i := strings.IndexAny(text, "[【")
 		if i < 0 {
 			i = len(text)
 		}
@@ -48,6 +58,11 @@ func (s *citationStream) push(text string) string {
 		text = text[i:]
 		if len(text) == 0 {
 			break
+		}
+		if strings.HasPrefix(text, "【") {
+			s.marker = "【"
+			text = text[len("【"):]
+			continue
 		}
 		text = text[1:]
 		if strings.HasSuffix(s.clause, " ") {
