@@ -1,4 +1,5 @@
 # AGENTS.md
+See [START.md](START.md) for runtime agent responsibilities and [TODO.md](TODO.md) for release gates.
 
 ## Commands
 

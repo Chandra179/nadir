@@ -16,6 +16,7 @@ type TurnResponse struct {
 	Error          string             `json:"error,omitempty"`
 	Query          string             `json:"query"`
 	RewrittenQuery string             `json:"rewritten_query,omitempty"`
+	RetryQuery     string             `json:"retry_query,omitempty"`
 	AttachedFiles  []string           `json:"attached_files,omitempty"`
 	SessionID      string             `json:"session_id"`
 	Sequence       int                `json:"sequence,omitempty"`
@@ -69,6 +70,7 @@ func FromChatTurn(req chat.Request, turn chat.Turn) TurnResponse {
 		Error:          turn.Error,
 		Query:          req.Query,
 		RewrittenQuery: turn.RewrittenQuery,
+		RetryQuery:     turn.RetryQuery,
 		AttachedFiles:  req.AttachedFiles,
 		SessionID:      turn.SessionID,
 		TopK:           req.TopK,
@@ -99,6 +101,7 @@ func FromHistoryTurn(t history.Turn) TurnResponse {
 		Error:          t.Error,
 		Query:          t.Query,
 		RewrittenQuery: t.RewrittenQuery,
+		RetryQuery:     t.RetryQuery,
 		AttachedFiles:  t.AttachedFiles,
 		SessionID:      t.SessionID,
 		Sequence:       t.Sequence,

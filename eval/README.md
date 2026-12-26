@@ -114,3 +114,27 @@ and file version scope. Review answers and citations manually for claim accuracy
 including whether verification actually corrected any previous mistake.
 A passing keyword check alone cannot establish correctness. Repeat on larger
 representative documents before drawing performance conclusions.
+
+## Company policy regression test
+
+In a fresh staging workspace with history, upload only the two unchanged
+Markdown files in [policy_corpus](policy_corpus). Use the core evaluation
+environment from the repository root.
+
+```sh
+.local/eval/venv/bin/python -m eval.policy --host http://127.0.0.1:8200 --delay 16
+```
+
+The runner verifies the inventory before use and cleans up its own session.
+It exercises a current deadline, a challenge, a switch to a retired version,
+a two-document comparison and a request for an undocumented phone number.
+Each JSON line includes the reply, retry query if available and failed checks.
+A failed check produces a nonzero exit. These deterministic checks cover
+expected duration strings, nearby citation markers, source hashes and
+abstention phrases. Manually inspect whether the authority decision is
+correct, especially if a sentence mentions both deadlines. Run separate
+account isolation tests before using shared company data.
+
+The optional Ragas environment requires Pillow. Track
+[GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)
+before enabling that environment. The policy runner uses the core dependencies.

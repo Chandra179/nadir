@@ -55,6 +55,7 @@ type Turn struct {
 	CreatedAt      time.Time
 	Query          string
 	RewrittenQuery string
+	RetryQuery     string
 	Subject        *Subject
 	AttachedFiles  []string
 	TopK           int

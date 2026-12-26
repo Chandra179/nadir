@@ -1,3 +1,6 @@
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import type { Root, Element, ElementContent } from "hast";
 import Icon from "../../components/Icon";
 import { useEffect, useId, useState } from "react";
 
@@ -103,6 +106,7 @@ function SearchTrace({ turn }: { turn: Turn }) {
   const rawSearch = JSON.stringify({
     query: turn.query,
     ...(turn.rewritten_query ? { rewritten: turn.rewritten_query } : {}),
+    ...(turn.retry_query ? { retry: turn.retry_query } : {}),
     top_k: turn.top_k,
     generate: turn.generate,
   }, null, 2);
@@ -118,8 +122,9 @@ function SearchTrace({ turn }: { turn: Turn }) {
         <div className="ml-0.5 mt-1.5 border-l-[1.5px] border-line pl-3.5">
           <button type="button" onClick={() => setOpen((value) => !value)} className="w-full text-left flex items-center gap-1.5 py-0.5 text-[13px] text-muted font-mono">
             <svg className={`w-2.5 h-2.5 text-muted transition-transform ${open ? "rotate-90" : ""}`} viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
-            <span><b className="text-ink font-semibold">Search</b> · &quot;{turn.query}&quot;</span>
+            <span><b className="text-ink font-semibold">Search</b> · &quot;{turn.rewritten_query || turn.query}&quot;</span>
           </button>
+          {turn.retry_query && <p className="ml-2 break-words text-sm">Follow-up search · {turn.retry_query}</p>}
           {open && (
             <div className="pt-2">
               {turn.results.length ? (
@@ -175,45 +180,74 @@ function PendingTrace() {
   return <p role="status" className="py-1.5 text-sm text-muted animate-pulse">Thinking…</p>;
 }
 
+// Link citations only in text nodes. Never interpret code examples or link labels.
+function citationNodes() {
+  function visit(parent: Root | Element) {
+    parent.children = parent.children.flatMap((child): ElementContent[] => {
+      if (child.type === "element" && !["a", "code", "pre"].includes(child.tagName)) visit(child);
+      if (child.type === "doctype") return [];
+      if (child.type !== "text") return [child];
+      return child.value.split(/(\[\s*\d+(?:\s*,\s*\d+)*\s*\])/g).filter(Boolean).map((value) =>
+        /^\[\s*\d+(?:\s*,\s*\d+)*\s*\]$/.test(value)
+          ? { type: "element", tagName: "cite", properties: {}, children: [{ type: "text", value }] }
+          : { type: "text", value });
+    });
+  }
+  return (tree: Root) => visit(tree);
+}
+
 function AnswerText({ text, citations, sourcePrefix, onCitation }: { text: string; citations: Citation[]; sourcePrefix: string; onCitation: (number: number) => void }) {
   const byNumber = new Map(citations.map((citation) => [citation.number, citation]));
-  const link = (number: string, label: string, key: string) => {
-    const citation = byNumber.get(Number(number));
-    return citation ? (
-      <a
-        key={key}
-        href={`#${sourcePrefix}-${citation.number}`}
-        onClick={() => onCitation(citation.number)}
-        aria-label={`Source ${citation.number}: ${citation.file_path}${citation.line_start > 0 ? `, line ${citation.line_start}` : ""}`}
-        className="text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent"
-      >{label}</a>
-    ) : label;
-  };
-  return text.split(/(\[\s*\d+(?:\s*,\s*\d+)*\s*\])/g).map((part, index) => {
-    const group = /^\[([\d,\s]+)\]$/.exec(part)?.[1];
-    if (!group) return part;
-    if (!group.includes(",")) return link(group.trim(), part, String(index));
-    return <span key={index}>[{group.split(/(\d+)/g).map((token, position) => /^\d+$/.test(token) ? link(token, token, `${index}-${position}`) : token)}]</span>;
-  });
+  return <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[citationNodes]} skipHtml
+    components={{
+      img: ({ alt }) => <>{alt}</>,
+      a: ({ children, href }) => href && /^https?:\/\//i.test(href)
+        ? <a href={href} target="_blank" rel="noopener noreferrer" className="text-accent underline">{children}</a>
+        : <>{children}</>,
+      table: ({ children }) => <div className="overflow-x-auto"><table>{children}</table></div>,
+      cite: ({ children }) => {
+        const marker = String(children);
+        const grouped = marker.includes(",");
+        return <>{marker.split(/(\d+)/).map((token, i) => {
+          const citation = byNumber.get(Number(token));
+          if (!citation) return grouped || !byNumber.has(Number(marker.slice(1,-1))) ? token : null;
+          return <a key={i} href={`#${sourcePrefix}-${citation.number}`}
+            onClick={() => onCitation(citation.number)}
+            aria-label={`Source ${citation.number}: ${citation.file_path}${citation.line_start > 0 ? `, line ${citation.line_start}` : ""}`}
+            title={citation.file_path}
+            className="mx-0.5 inline-block rounded-md bg-wash px-1 align-super text-[11px] font-medium leading-4 text-accent hover:bg-accent hover:text-white">
+            {grouped ? token : marker}
+          </a>;
+        })}</>;
+      },
+    }}>{text}</Markdown>;
 }
 
 function EvidenceSources({ citations, sourcePrefix, selected, onSelect }: { citations: Citation[]; sourcePrefix: string; selected: number | null; onSelect: (number: number | null) => void }) {
+  const [expanded, setExpanded] = useState(false);
   if (!citations.length) return null;
+  const open = expanded || selected !== null;
+  const count = new Set(citations.map((c) => c.file_path)).size;
   return (
-    <section aria-label="Answer sources" className="mt-3 border-t border-line pt-2">
-      <h3 className="text-[13px] font-semibold text-muted">Sources</h3>
-      <ol className="mt-1 space-y-1">
+    <section aria-label="Answer sources" className="mt-1 text-[13px]">
+      <button type="button" aria-expanded={open} aria-controls={sourcePrefix}
+        onClick={() => { setExpanded(!open); onSelect(null); }}
+        className="flex items-center gap-2 rounded-full border border-line px-3 py-1 text-muted hover:bg-wash">
+        {count} {count === 1 ? "source" : "sources"} · {citations.length} {citations.length === 1 ? "passage" : "passages"}
+        <span aria-hidden="true">{open ? "⌃" : "⌄"}</span>
+      </button>
+      <ol id={sourcePrefix} hidden={!open} className="mt-1 max-h-64 overflow-y-auto overscroll-contain wrap-anywhere">
         {citations.map((citation) => (
           <li key={citation.number} id={`${sourcePrefix}-${citation.number}`} className="scroll-mt-5 rounded-md target:bg-panel">
             <button
               type="button"
               aria-expanded={selected === citation.number}
               aria-controls={`${sourcePrefix}-${citation.number}-text`}
-              onClick={() => onSelect(selected === citation.number ? null : citation.number)}
+              onClick={() => { setExpanded(true); onSelect(selected === citation.number ? null : citation.number); }}
               className="w-full text-left text-[12.5px] text-muted px-2 py-1 hover:bg-panel rounded-md"
             >
               <span className="font-semibold text-accent">[{citation.number}]</span>{" "}
-              {citation.file_path}{citation.header ? ` · ${citation.header}` : ""}{citation.line_start > 0 ? ` · L${citation.line_start}` : ""}
+              {citation.file_path}{citation.header ? ` · ${citation.header.split(" > ").at(-1)}` : ""}{citation.line_start > 0 ? ` · L${citation.line_start}` : ""}
             </button>
             <div id={`${sourcePrefix}-${citation.number}-text`} hidden={selected !== citation.number} className="px-2 pb-2">
               <p className="text-[11.5px] text-muted">Retrieved #{citation.retrieval_rank}{citation.truncated ? " · Excerpt shortened" : ""}</p>
@@ -250,7 +284,9 @@ function LegacySources({ turn }: { turn: Turn }) {
 export default function TurnCard({ onAddFiles, turn, sequence = turn.sequence ?? 0, editing = false, editQuery = turn.query, onEdit, onEditQueryChange = () => {}, onEditSubmit = () => {}, onCancelEdit = () => {}, pending = false }: Props) {
   const sourcePrefix = `answer-source-${useId().replaceAll(":", "")}`;
   const [selectedCitation, setSelectedCitation] = useState<number | null>(null);
-  const citations = turn.citations ?? [];
+  const used = new Set(Array.from((turn.answer ?? "").replace(/```[\s\S]*?```|`[^`]*`/g, "").matchAll(/\[\s*(\d+(?:\s*,\s*\d+)*)\s*\]/g))
+    .flatMap((match) => match[1].split(",").map(Number)));
+  const citations = (turn.citations ?? []).filter((source) => used.has(source.number));
   if (pending) {
     return (
       <div className="mb-8" data-pending-turn>
@@ -320,8 +356,8 @@ export default function TurnCard({ onAddFiles, turn, sequence = turn.sequence ??
           ) : (!hasAnswer || turn.generate_error) && trace}
 
           {hasAnswer && (
-            <div className={`nadir-turn-a text-base text-ink leading-[1.7] ${turn.streaming ? "nadir-streaming" : ""}`}>
-              <p className="whitespace-pre-wrap" data-copy-text><AnswerText text={turn.answer ?? ""} citations={citations} sourcePrefix={sourcePrefix} onCitation={setSelectedCitation} /></p>
+            <div className={`nadir-turn-a text-[15px] text-ink leading-[1.6] ${turn.streaming ? "nadir-streaming" : ""}`}>
+              <div className="answer-markdown" data-copy-text><AnswerText text={turn.answer ?? ""} citations={citations} sourcePrefix={sourcePrefix} onCitation={setSelectedCitation} /></div>
               <div className="nadir-msg-actions flex items-center gap-0.5 mt-1.5 -ml-1.5"><CopyButton text={turn.answer ?? ""} /></div>
               <EvidenceSources citations={citations} sourcePrefix={sourcePrefix} selected={selectedCitation} onSelect={setSelectedCitation} />
               <LegacySources turn={turn} />
@@ -340,7 +376,7 @@ export default function TurnCard({ onAddFiles, turn, sequence = turn.sequence ??
             </div>
           )}
           {!hasAnswer && turn.streaming && (
-            <div className="nadir-turn-a text-base text-ink leading-[1.7] nadir-streaming">
+            <div className="nadir-turn-a text-[15px] text-ink leading-[1.6] nadir-streaming">
               <p className="nadir-answer" data-copy-text />
               <div className="nadir-msg-actions flex items-center gap-0.5 mt-1.5 -ml-1.5"><CopyButton text="" /></div>
             </div>

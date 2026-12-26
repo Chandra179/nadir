@@ -35,6 +35,7 @@ export type Turn = {
   error?: string;
   query: string;
   rewritten_query?: string;
+  retry_query?: string;
   attached_files?: string[];
   session_id: string;
   sequence?: number;

@@ -80,3 +80,16 @@
 @media (prefers-reduced-motion: reduce) {
   .nadir-streaming .nadir-answer::after { animation: none; }
 }
+
+.answer-markdown { overflow-wrap: anywhere; }
+.answer-markdown > * + * { margin-top: .7em; }
+.answer-markdown :is(h1,h2,h3,h4,h5,h6,strong) { font-weight: 600; }
+.answer-markdown :is(h1,h2) { font-size: 1.08em; }
+.answer-markdown ul { list-style: disc; }
+.answer-markdown ol { list-style: decimal; }
+.answer-markdown :is(ul,ol) { padding-inline-start: 1.4em; }
+.answer-markdown li + li { margin-top: .25em; }
+.answer-markdown pre { overflow-x: auto; padding: .85em; border-radius: .65em; background: var(--color-wash); }
+.answer-markdown code { font-size: .9em; }
+.answer-markdown blockquote { padding-left: 1em; border-left: 3px solid var(--color-line); }
+.answer-markdown :is(td,th) { text-align: left; padding: .35em .65em; border: 1px solid var(--color-line); }

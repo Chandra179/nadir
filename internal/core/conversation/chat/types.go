@@ -31,7 +31,8 @@ type Turn struct {
 	ID             string // event-stream id; empty when nothing streams
 	SessionID      string
 	Query          string
-	RewrittenQuery string           // set only when the rewriter changed the query
+	RewrittenQuery string // set only when the rewriter changed the query
+	RetryQuery     string
 	Subject        *history.Subject // explicit conversation reference; never evidence
 	Chunks         []search.Chunk
 	Citations      []Citation // only evidence admitted to answer generation

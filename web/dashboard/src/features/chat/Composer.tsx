@@ -160,11 +160,9 @@ export default function Composer({
             </button>
           </div>
         </div>
-        <div id="composer-hint" className="text-center text-[12px] text-muted mt-2">
-          {guest
-            ? "Guest chats and files clear on refresh, when you leave, or after 15 minutes idle. AI providers process your content."
-            : "Check citations against your notes. Nadir cannot observe live system state."}
-        </div>
+        {!guest && <div id="composer-hint" className="text-center text-[12px] text-muted mt-2">
+          Check citations against your notes. Nadir cannot observe live system state.
+        </div>}
       </form>
     </div>
   );

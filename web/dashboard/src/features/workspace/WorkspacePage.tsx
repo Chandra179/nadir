@@ -352,11 +352,20 @@ export default function WorkspacePage({ google = false, guest = false, loginFail
 
       <div className="flex min-w-0 min-h-0 flex-1 flex-col">
         {guest && (
-          <header className="flex min-h-16 items-center justify-end gap-4 pl-14 pr-4">
-            {(!empty || sessions.length > 0 || documentRevision > 0) && (
-              <a className="text-xs text-muted hover:underline" href="/">Clear chats &amp; files</a>
-            )}
-            <a href={streamURL("/api/v1/auth/google")} className="shrink-0 rounded-full bg-ink px-4 py-2.5 text-sm font-medium text-white hover:bg-accent-dark">
+          <header className="flex min-h-16 items-center justify-end gap-1 pl-12 pr-3 sm:gap-3">
+            <button popoverTarget="guest-info" className="rounded-full px-2 py-2 text-xs font-medium text-muted hover:bg-wash">
+              Guest<span className="hidden sm:inline"> · Temporary</span> <span aria-hidden="true">⌄</span>
+            </button>
+            <div popover="auto" id="guest-info" className="fixed inset-auto right-3 top-14 m-0 w-72 max-w-[92vw] rounded-2xl border border-line bg-panel p-4 text-sm text-ink shadow-lg">
+              <strong>Temporary guest session</strong>
+              <p className="mt-2 text-muted">Chats and files clear when you refresh, leave, or stay idle for 15 minutes. AI providers process your content.</p>
+              {(!empty || sessions.length > 0 || documentRevision > 0) && (
+                <button className="mt-3 text-danger" onClick={() => {
+                  if (window.confirm("Clear all guest chats and files? This cannot be undone.")) window.location.assign("/");
+                }}>Clear chats &amp; files</button>
+              )}
+            </div>
+            <a href={streamURL("/api/v1/auth/google")} className="shrink-0 rounded-full bg-ink px-3 py-2.5 text-xs sm:text-sm font-medium text-white hover:bg-accent-dark">
               Sign in with Google
             </a>
           </header>
