@@ -52,7 +52,7 @@ type AIBudgetConfig struct {
 // streaming turn lifecycle.
 type ChatConfig struct {
 	Adaptive         bool          `yaml:"adaptive"`
-	MaxContextTokens int           `yaml:"max_context_tokens"` // token budget for retrieved chunks in the prompt (default 2800)
+	MaxContextTokens int           `yaml:"max_context_tokens"` // token budget for retrieved chunks in the prompt (default 126976)
 	EventBuffer      int           `yaml:"event_buffer"`
 	MaxEventLogBytes int64         `yaml:"max_event_log_bytes"`
 	MaxRetainedTurns int           `yaml:"max_retained_turns"`
@@ -280,10 +280,10 @@ type RewriterConfig struct {
 	Model          string        `yaml:"model"`
 }
 
-// EnrichmentConfig controls index-time LLM enrichment. It costs one-time
-// LLM calls per chunk during ingest and adds zero query-time latency;
-// enabling it requires a reindex to take effect.
+// EnrichmentConfig controls structural cues and optional per-chunk LLM introductions.
+// Changes apply when a file is indexed.
 type EnrichmentConfig struct {
+	Structural     bool             `yaml:"structural"`
 	RequestTimeout time.Duration    `yaml:"request_timeout"`
 	Contextual     ContextualConfig `yaml:"contextual"`
 }
@@ -361,6 +361,7 @@ func (c *Config) applyEnv() error {
 		dst *int
 		env string
 	}{
+		{&c.Chat.MaxContextTokens, "CHAT_MAX_CONTEXT_TOKENS"},
 		{&c.Qdrant.HnswM, "QDRANT_HNSW_M"},
 		{&c.Qdrant.HnswEfConstruct, "QDRANT_HNSW_EF_CONSTRUCT"},
 		{&c.Qdrant.HnswFullScanThreshold, "QDRANT_HNSW_FULL_SCAN_THRESHOLD"},
@@ -388,6 +389,9 @@ func (c *Config) applyEnv() error {
 		if err := c.envDuration(setting.dst, setting.env); err != nil {
 			return err
 		}
+	}
+	if err := c.envBool(&c.Enrichment.Structural, "STRUCTURAL_ENABLED"); err != nil {
+		return err
 	}
 	if err := c.envBool(&c.Chat.Adaptive, "CHAT_ADAPTIVE"); err != nil {
 		return err
@@ -658,7 +662,7 @@ func (c *Config) applyDefaults() {
 		c.Search.MaxTopK = 50
 	}
 	if c.Search.MaxChunksPerFile <= 0 {
-		c.Search.MaxChunksPerFile = 3
+		c.Search.MaxChunksPerFile = 12
 	}
 	if c.Search.Fusion.RRFK <= 0 {
 		c.Search.Fusion.RRFK = 60
@@ -708,7 +712,7 @@ func (c *Config) applyDefaults() {
 		c.Gates.DestructiveOperations.QueueTimeout = 10 * time.Second
 	}
 	if c.Chat.MaxContextTokens <= 0 {
-		c.Chat.MaxContextTokens = 2800
+		c.Chat.MaxContextTokens = 126976
 	}
 	if c.Chat.EventBuffer <= 0 {
 		c.Chat.EventBuffer = 4096
@@ -741,13 +745,13 @@ func (c *Config) applyDefaults() {
 		c.Generator.RequestTimeout = 120 * time.Second
 	}
 	if c.Generator.MaxOutputTokens <= 0 {
-		c.Generator.MaxOutputTokens = 512
+		c.Generator.MaxOutputTokens = 4096
 	}
 	if c.Generator.ContextWindowTokens <= 0 {
-		c.Generator.ContextWindowTokens = 4096
+		c.Generator.ContextWindowTokens = 131072
 	}
 	if c.Rewriter.Enabled && c.Rewriter.Turns <= 0 {
-		c.Rewriter.Turns = 4
+		c.Rewriter.Turns = 6
 	}
 	if c.Rewriter.RequestTimeout <= 0 {
 		c.Rewriter.RequestTimeout = 8 * time.Second
@@ -902,6 +906,9 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("config: generator.max_output_tokens must be > 0 and <= 4096")
 	}
 
+	if c.Generator.Enabled && c.Generator.ContextWindowTokens <= c.Generator.MaxOutputTokens+64 {
+		return fmt.Errorf("config: generator.context_window_tokens must leave room for the prompt after reserving output tokens")
+	}
 	if c.History.Enabled && strings.TrimSpace(c.History.Collection) == "" {
 		return fmt.Errorf("config: history.collection must not be empty when history.enabled is true")
 	}

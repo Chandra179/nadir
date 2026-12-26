@@ -12,8 +12,7 @@ import (
 // freshness is a separate cache generation; credentials never enter this
 // policy identity. JSON gives deterministic ordering to fusion-profile maps.
 // The version prefix changes when retrieval behavior changes without a config
-// change: v3 keys entries by the question's first fragment vector and records
-// the request size, and the per-file cap now backfills from lower ranks.
+// change. Version 4 introduces section-aware retrieval.
 func cachePolicyVersion(cfg *config.Config) string {
 	documents := cfg.Qdrant
 	documents.URL = ""
@@ -33,7 +32,7 @@ func cachePolicyVersion(cfg *config.Config) string {
 	// The configuration contains only scalar values and a string-keyed map;
 	// encoding this concrete shape cannot fail.
 	raw, _ := json.Marshal(policy)
-	return fmt.Sprintf("retrieval-v3:%x", sha256.Sum256(raw))
+	return fmt.Sprintf("retrieval-v4:%x", sha256.Sum256(raw))
 }
 
 // vectorCollection isolates vector data across embedding profiles, including

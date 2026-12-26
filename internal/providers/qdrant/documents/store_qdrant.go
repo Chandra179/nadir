@@ -45,7 +45,7 @@ func (s *dependencies) EnsureCollection(ctx context.Context, dimensions int) err
 		if err := s.createCollection(ctx, s.name, dimensions); err != nil {
 			return err
 		}
-	} else if err := s.validateCollectionInfo(s.name, info.GetResult(), dimensions); err != nil {
+	} else if err := s.ensureCollectionInfo(ctx, s.name, info.GetResult(), dimensions); err != nil {
 		return err
 	}
 
@@ -66,17 +66,17 @@ func (s *dependencies) validateCollection(ctx context.Context, name string, dime
 	if err != nil {
 		return fmt.Errorf("qdrant get active collection %q: %w", name, err)
 	}
-	return s.validateCollectionInfo(name, info.GetResult(), dimensions)
+	return s.ensureCollectionInfo(ctx, name, info.GetResult(), dimensions)
 }
 
-func (s *dependencies) validateCollectionInfo(name string, info *qdrant.CollectionInfo, dimensions int) error {
+func (s *dependencies) ensureCollectionInfo(ctx context.Context, name string, info *qdrant.CollectionInfo, dimensions int) error {
 	if err := qdrantutil.ValidateDenseCollection(name, info, dimensions); err != nil {
 		return err
 	}
 	if !qdrantutil.HasSparseVector(info, sparseVectorName) {
 		return fmt.Errorf("qdrant collection %q is missing sparse vector %q; reset/recreate it", name, sparseVectorName)
 	}
-	return nil
+	return s.ensureOpeningIndexes(ctx, name, info.GetPayloadSchema())
 }
 
 // createCollection creates the collection (dense + BM25 sparse vectors) and
@@ -138,6 +138,26 @@ func (s *dependencies) createCollection(ctx context.Context, name string, dimens
 	})
 	if err != nil {
 		return fmt.Errorf("qdrant create active index: %w", err)
+	}
+	return s.ensureOpeningIndexes(ctx, name, nil)
+}
+
+// Qdrant strict mode requires indexes for both opening filters. Upgrade
+// existing collections in place, without rewriting vectors or payloads.
+func (s *dependencies) ensureOpeningIndexes(ctx context.Context, name string, schema map[string]*qdrant.PayloadSchemaInfo) error {
+	for _, field := range []string{"line_start", "chunk_index"} {
+		if indexed := schema[field]; indexed != nil {
+			if indexed.GetDataType() != qdrant.PayloadSchemaType_Integer {
+				return fmt.Errorf("qdrant collection %q: expected integer index for %s", name, field)
+			}
+			continue
+		}
+		_, err := s.points.CreateFieldIndex(ctx, &qdrant.CreateFieldIndexCollection{
+			CollectionName: name, FieldName: field, FieldType: new(qdrant.FieldType_FieldTypeInteger), Wait: new(true),
+		})
+		if err != nil {
+			return fmt.Errorf("qdrant create %s index: %w", field, err)
+		}
 	}
 	return nil
 }
@@ -717,4 +737,25 @@ func (s *dependencies) HasDocuments(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	return len(resp.Result) > 0, nil
+}
+
+// DocumentOpenings retrieves section starts independently of vector similarity.
+func (s *dependencies) DocumentOpenings(ctx context.Context, filter *search.Filter, maxLine, limit int) ([]search.SearchCandidate, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	end := float64(maxLine)
+	n := uint32(limit)
+	conds := append(buildFilterConditions(filter), qdrant.NewRange("line_start", &qdrant.Range{Lte: &end}), qdrant.NewMatchInt("chunk_index", 0))
+	resp, err := s.points.Scroll(ctx, &qdrant.ScrollPoints{
+		CollectionName: s.activeAlias, Filter: toQdrantFilter(conds), Limit: &n,
+		WithPayload: qdrant.NewWithPayload(true), WithVectors: qdrant.NewWithVectors(false),
+	})
+	if err != nil {
+		return nil, err
+	}
+	chunks := make([]search.SearchCandidate, 0, len(resp.Result))
+	for _, point := range resp.Result {
+		chunks = append(chunks, chunkFromPayload(point.Payload))
+	}
+	return chunks, nil
 }

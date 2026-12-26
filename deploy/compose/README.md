@@ -86,3 +86,22 @@ Cover the most expensive enabled request, including PDF processing. Recheck
 bounds when models or prices change and keep provider spending limits enabled.
 `AI_DAILY_CALLS_PER_USER` defaults to 100. Guests share one allowance. Limits
 reset at midnight UTC.
+
+## Document chat demo
+
+Guest and signed-in chat share the GPT-OSS window of 131,072 tokens.
+Nadir reserves up to 4,096 for generation and fits evidence within the remaining
+space after instructions and history. Actual usage depends on retrieved passages.
+The defaults retrieve up to twelve results and consider six recent turns.
+Use `GENERATOR_CONTEXT_WINDOW_TOKENS`, `GENERATOR_MAX_OUTPUT_TOKENS` and
+`CHAT_MAX_CONTEXT_TOKENS` to fit a smaller deployment. Check provider quotas
+and the per-call spending reservation before rollout. Verification may issue
+a second search.
+
+Qdrant startup needs permission to create integer indexes on `line_start` and
+`chunk_index` for existing collections. Existing uploads remain searchable.
+Structural enrichment (`STRUCTURAL_ENABLED=true`) applies to new indexing.
+To evaluate it on unchanged files, index them in a fresh staging collection.
+Guests also get structural cues. Optional LLM enrichment remains disabled for
+guests. See the [conversation checks](../../eval/README.md) before enabling
+reranking or hosted enrichment.

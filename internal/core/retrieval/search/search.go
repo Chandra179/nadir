@@ -53,6 +53,8 @@ func (s *dependencies) search(ctx context.Context, query string, queryType Query
 	fetchN := topK
 	if s.reranker != nil {
 		fetchN = topK * s.candidateMul
+	} else if IsOverview(query) {
+		fetchN = max(12, topK*2)
 	}
 
 	result, err := s.multiSearch(ctx, query, embedded, queryType, fetchN, filter)
@@ -61,8 +63,10 @@ func (s *dependencies) search(ctx context.Context, query string, queryType Query
 		return nil, RerankTelemetry{}, err
 	}
 
-	chunks, telemetry := s.rerankTopK(ctx, query, result.Fused, topK, result)
-	return chunks, telemetry, nil
+	// Rerank the entire candidate pool before the final per-file cap.
+	chunks, telemetry := s.rerankTopK(ctx, query, result.Fused, fetchN, result)
+	rankSections(chunks, query)
+	return trimCandidates(capPerFile(chunks, s.maxChunksPerFile), topK), telemetry, nil
 }
 
 // Query is the top-level Retrieval entry point. It normalizes the request,
@@ -120,7 +124,7 @@ func (s *dependencies) Query(ctx context.Context, request Request) (Result, erro
 
 	// A typed fusion request can use a different ranking policy from the
 	// automatically classified query, so it cannot share query-only entries.
-	cacheEligible := s.cache != nil && !request.SkipCache && isEmptyFilter(filter) && query != "" &&
+	cacheEligible := s.cache != nil && !request.SkipCache && !IsOverview(query) && isEmptyFilter(filter) && query != "" &&
 		(!s.fusion.Enabled || request.QueryType == QueryTypeUnknown)
 	var cacheSet func(context.Context, string, []float32, []semanticcache.Candidate, int) error
 	if cacheEligible {
@@ -351,17 +355,27 @@ func (s *dependencies) multiSearch(ctx context.Context, query string, embedded e
 		return HybridSearchResult{}, firstErr
 	}
 
-	merged := make([]SearchCandidate, 0, len(fused))
-	for _, c := range fused {
-		merged = append(merged, c)
-	}
-	sort.Slice(merged, func(i, j int) bool {
-		if merged[i].Score != merged[j].Score {
-			return merged[i].Score > merged[j].Score
+	if store, ok := s.store.(documentOpenings); ok && IsOverview(query) {
+		openings, err := store.DocumentOpenings(ctx, filter, 48, min(96, max(12, topK)))
+		if err != nil {
+			if ctx.Err() != nil {
+				return HybridSearchResult{}, ctx.Err()
+			}
+			// Older deployments may not index the numeric fields for a range filter.
+			s.log.Warn("document opening lookup failed; using hybrid results", slog.String("error_label", observability.ErrorLabel(err)))
+		} else {
+			mergeBest(fused, openings)
 		}
-		return merged[i].Key() < merged[j].Key()
-	})
-	merged = capPerFile(merged, s.maxChunksPerFile)
+	}
+	merged := sortCandidates(fused)
+	rankSections(merged, query)
+	// Give the reranker several alternatives per output slot from a file,
+	// without letting one file crowd out all the others.
+	limit := s.maxChunksPerFile
+	if s.reranker != nil {
+		limit *= s.candidateMul
+	}
+	merged = capPerFile(merged, limit)
 	if len(merged) > topK {
 		merged = merged[:topK]
 	}

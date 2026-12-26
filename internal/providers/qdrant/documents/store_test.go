@@ -262,3 +262,38 @@ func TestWorkspaceAvailability(t *testing.T) {
 		t.Fatalf("attachment filter lost %+v", conds)
 	}
 }
+
+func TestDocumentOpeningsStayScoped(t *testing.T) {
+	p := &availabilityPoints{}
+	s := &dependencies{points: p, activeAlias: "example"}
+	_, err := s.DocumentOpenings(t.Context(), &search.Filter{AttachedFiles: []string{"a.pdf"}, SourceSHA: "sha"}, 48, 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := p.request
+	must := req.Filter.Must
+	if req.CollectionName != "example" || req.GetLimit() != 12 || req.WithVectors.GetEnable() || !req.WithPayload.GetEnable() || len(req.Filter.MustNot) != 1 || len(must) != 4 || must[0].GetField().GetKey() != "file_path" || must[1].GetField().GetKey() != "source_sha" || must[2].GetField().GetRange().GetLte() != 48 || must[3].GetField().GetKey() != "chunk_index" {
+		t.Fatalf("unscoped opening request: %v", req)
+	}
+}
+
+type openingIndexes struct {
+	qdrant.PointsClient
+	requests []*qdrant.CreateFieldIndexCollection
+}
+
+func (p *openingIndexes) CreateFieldIndex(_ context.Context, req *qdrant.CreateFieldIndexCollection, _ ...grpc.CallOption) (*qdrant.PointsOperationResponse, error) {
+	p.requests = append(p.requests, req)
+	return &qdrant.PointsOperationResponse{}, nil
+}
+func TestEnsureOpeningIndexes(t *testing.T) {
+	p := &openingIndexes{}
+	s := &dependencies{points: p}
+	schema := map[string]*qdrant.PayloadSchemaInfo{"line_start": {DataType: qdrant.PayloadSchemaType_Integer}}
+	if err := s.ensureOpeningIndexes(t.Context(), "docs", schema); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.requests) != 1 || p.requests[0].FieldName != "chunk_index" || !p.requests[0].GetWait() || p.requests[0].GetFieldType() != qdrant.FieldType_FieldTypeInteger {
+		t.Fatalf("unexpected indexes: %v", p.requests)
+	}
+}

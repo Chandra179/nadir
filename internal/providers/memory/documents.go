@@ -97,6 +97,16 @@ func cosine(a, b []float32) float32 {
 }
 
 func (d *Documents) HybridSearch(ctx context.Context, vector []float32, query string, k int, filter *search.Filter) (search.HybridSearchResult, error) {
+	return d.search(ctx, vector, query, k, filter, 0)
+}
+
+// DocumentOpenings uses the same workspace and version filters as hybrid search.
+func (d *Documents) DocumentOpenings(ctx context.Context, filter *search.Filter, maxLine, limit int) ([]search.SearchCandidate, error) {
+	result, err := d.search(ctx, nil, "", limit, filter, maxLine)
+	return result.Fused, err
+}
+
+func (d *Documents) search(ctx context.Context, vector []float32, query string, k int, filter *search.Filter, maxLine int) (search.HybridSearchResult, error) {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	var result search.HybridSearchResult
@@ -113,6 +123,12 @@ func (d *Documents) HybridSearch(ctx context.Context, vector []float32, query st
 				continue
 			}
 			item := search.SearchCandidate{FilePath: path, SourceSHA: f.sha, Text: c.Text, WindowText: c.WindowText, Header: c.Header, SectionPath: c.SectionPath, ChunkIndex: c.ChunkIndex, LineStart: c.LineStart}
+			if maxLine > 0 {
+				if c.ChunkIndex == 0 && c.LineStart <= maxLine {
+					result.Fused = append(result.Fused, item)
+				}
+				continue
+			}
 			text := strings.ToLower(c.Header + " " + c.Text)
 			var hits int
 			for _, term := range terms {
@@ -149,6 +165,9 @@ func rank(items []search.SearchCandidate, k int) []search.SearchCandidate {
 		}
 		if a.FilePath != b.FilePath {
 			return strings.Compare(a.FilePath, b.FilePath)
+		}
+		if a.LineStart != b.LineStart {
+			return a.LineStart - b.LineStart
 		}
 		return a.ChunkIndex - b.ChunkIndex
 	})

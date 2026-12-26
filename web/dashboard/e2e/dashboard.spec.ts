@@ -175,7 +175,7 @@ test("keeps PDF errors and replacement inside the mobile composer", async ({ pag
   const picker = page.waitForEvent("filechooser");
   await composer.getByText("Replace file").click();
   await (await picker).setFiles({ name: "notes.md", mimeType: "text/markdown", buffer: Buffer.from("notes") });
-  await expect(composer.getByText("notes.md")).toBeVisible();
+  await expect(composer.getByText("notes.md", { exact: true })).toBeVisible();
   await expect(composer.getByRole("status")).toHaveCount(0);
   await expect(composer.getByText(/Ready to ask/)).toBeAttached();
   await expect(composer.getByText(name)).toHaveCount(0);

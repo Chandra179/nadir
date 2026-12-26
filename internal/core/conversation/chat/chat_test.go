@@ -525,7 +525,7 @@ func TestPersistTurnCapturesShape(t *testing.T) {
 		Log:       testLogger(),
 	})
 
-	req := Request{Query: "what?", TopK: 7, Generate: true, AttachedFiles: []string{"x.md"}}
+	req := Request{Query: "what?", TopK: 7, Generate: true, AttachedFiles: []string{"a.md"}}
 	turn := d.StartTurn(context.Background(), req)
 	drain(t, d, turn)
 	waitFor(t, func() bool { return len(h.turns()) == 1 })

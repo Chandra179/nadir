@@ -33,8 +33,8 @@ func TestLoadShippedYAML(t *testing.T) {
 	if cfg.Qdrant.TopK <= 0 || cfg.Embedder.Model == "" {
 		t.Fatalf("shipped config must validate into a usable state, got %+v", cfg)
 	}
-	if cfg.Generator.MaxOutputTokens != 512 {
-		t.Fatalf("shipped generator.max_output_tokens = %d, want 512", cfg.Generator.MaxOutputTokens)
+	if cfg.Generator.MaxOutputTokens != 4096 {
+		t.Fatalf("shipped generator.max_output_tokens = %d, want 4096", cfg.Generator.MaxOutputTokens)
 	}
 	if cfg.Documents.Mode != DocumentsModeUploadOnly {
 		t.Fatalf("shipped config documents mode = %q, want %q", cfg.Documents.Mode, DocumentsModeUploadOnly)
@@ -43,8 +43,9 @@ func TestLoadShippedYAML(t *testing.T) {
 		t.Fatalf("shipped config must leave source directories opt-in, got %v", cfg.Documents.Paths)
 	}
 	if cfg.Embedder.Model != "@cf/google/embeddinggemma-2" || cfg.Embedder.Dimensions != 768 ||
-		cfg.Generator.Model != "openai/gpt-oss-20b" || cfg.Chat.MaxContextTokens != 1600 ||
-		cfg.Rewriter.Turns != 2 || cfg.Rewriter.Model != "qwen/qwen3.8-27b" || cfg.Reranker.Enabled || cfg.PDF.Enabled {
+		cfg.Generator.Model != "openai/gpt-oss-20b" || cfg.Chat.MaxContextTokens != 126976 || cfg.Generator.ContextWindowTokens != 131072 ||
+		!cfg.Enrichment.Structural || cfg.Search.MaxChunksPerFile != 12 || cfg.Qdrant.TopK != 12 ||
+		cfg.Rewriter.Turns != 6 || cfg.Rewriter.Model != "qwen/qwen3.8-27b" || cfg.Reranker.Enabled || cfg.PDF.Enabled {
 		t.Fatal("shipped configuration must use hosted model defaults with optional roles off")
 	}
 	if cfg.Search.Fusion.Enabled || cfg.Search.Fusion.RRFK != 60 || cfg.Search.Fusion.DenseWeight != 1 || cfg.Search.Fusion.BM25Weight != 1 {
@@ -518,4 +519,22 @@ func TestProductionRequiresIdentityAndPricedBudget(t *testing.T) {
 	t.Setenv("AI_MAX_REQUEST_MICRO_USD", "1")
 	t.Setenv("AI_DAILY_CALLS_PER_USER", "0")
 	mustFail()
+}
+
+func TestDemoContextOverrides(t *testing.T) {
+	t.Setenv("QDRANT_URL", "https://qdrant.example")
+	t.Setenv("CHAT_MAX_CONTEXT_TOKENS", "8192")
+	t.Setenv("GENERATOR_CONTEXT_WINDOW_TOKENS", "16384")
+	t.Setenv("STRUCTURAL_ENABLED", "false")
+	cfg, err := Load("config.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Enrichment.Structural || cfg.Chat.MaxContextTokens != 8192 || cfg.Generator.ContextWindowTokens != 16384 {
+		t.Fatal("demo configuration overrides ignored")
+	}
+	cfg.Generator.ContextWindowTokens = cfg.Generator.MaxOutputTokens
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "context_window_tokens") {
+		t.Fatalf("invalid context budget accepted: %v", err)
+	}
 }

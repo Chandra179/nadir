@@ -90,12 +90,13 @@ func (d *dependencies) StartTurn(ctx context.Context, req Request) Turn {
 		turn, operationErr = d.startGeneration(ctx, req, turn, mutation)
 		return turn
 	}
+	var follow followup
 	retrievalQuery := req.Query
 	referenceContext := ""
 	// A minted first session has no prior turns; edited sessions have already
 	// been truncated, so rewrite sees exactly the retained prefix.
 	if d.history != nil && req.SessionID != "" {
-		retrievalQuery, referenceContext, turn.Subject = d.rewriteQuery(ctx, req.SessionID, req.Query)
+		retrievalQuery, referenceContext, turn.Subject = d.rewriteQuery(ctx, req, &follow)
 		if retrievalQuery != req.Query {
 			turn.RewrittenQuery = retrievalQuery
 		}
@@ -109,12 +110,7 @@ func (d *dependencies) StartTurn(ctx context.Context, req Request) Turn {
 		return turn
 	}
 
-	searchResult, err := d.searcher.Query(ctx, search.Request{
-		Query:     retrievalQuery,
-		TopK:      req.TopK,
-		Filter:    req.Filter,
-		SkipCache: req.SkipCache,
-	})
+	searchResult, err := d.retrieve(ctx, req, retrievalQuery, follow)
 	turn.FromCache = searchResult.FromCache
 	if err != nil {
 		operationErr = err
@@ -139,7 +135,7 @@ func (d *dependencies) StartTurn(ctx context.Context, req Request) Turn {
 		return turn
 	}
 
-	operationErr = d.prepareGrounded(req, &turn, retrievalQuery, referenceContext)
+	operationErr = d.prepareGrounded(follow.groundedRequest(req), &turn, retrievalQuery, referenceContext+follow.instructions(retrievalQuery))
 	if turn.HasAnswer || turn.GenerateError != "" {
 		d.persistStart(ctx, req, turn, mutation, false)
 		return turn
@@ -392,7 +388,8 @@ func (d *dependencies) Subscribe(ctx context.Context, turnID string, since int64
 // session's recent turns (Rewrite-Retrieve-Read). The rewritten query drives
 // retrieval and supplies a reference-resolution hint for generation; the raw
 // question remains authoritative and is what gets persisted.
-func (d *dependencies) rewriteQuery(ctx context.Context, sessionID, query string) (string, string, *history.Subject) {
+func (d *dependencies) rewriteQuery(ctx context.Context, req Request, follow *followup) (string, string, *history.Subject) {
+	sessionID, query := req.SessionID, req.Query
 	turns, err := d.history.ListTurns(ctx, sessionID)
 	if err != nil {
 		d.log.Warn("rewrite skipped: list turns failed",
@@ -414,8 +411,15 @@ func (d *dependencies) rewriteQuery(ctx context.Context, sessionID, query string
 	last := prior[len(prior)-1]
 	lastTurn := turns[len(turns)-1]
 	needsReference := needsTurnReference(query, lastTurn)
-	reference := "\nPrior user question (reference context only): " + truncateToTokens(last.Query, 180) +
-		"\nPrior answer (reference context only; verify claims against the document evidence): " + truncateToTokens(last.Answer, 180)
+	reference := "\nPrior user question (reference context only): " + truncateToTokens(last.Query, d.referenceBudget()/3) +
+		"\nPrior answer (reference context only; verify claims against the document evidence): " + truncateToTokens(last.Answer, d.referenceBudget()*2/3)
+	*follow = resolveFollowup(req, lastTurn)
+	if search.IsOverview(query) {
+		return query, "", nil
+	}
+	if follow.verify {
+		return follow.question, reference, nil
+	}
 	if needsReference {
 		subject := selectedSubject(lastTurn)
 		if subject != nil {

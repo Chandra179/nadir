@@ -111,7 +111,7 @@ func TestDefiniteReferenceCanUseCitedEvidenceWithoutCopyingItAsFacts(t *testing.
 		{Number: 1, FilePath: "upload.md", Header: "Upload ownership", Text: "Compare the checksum before replacing the document. A mismatch identifies a different version."},
 		{Number: 2, FilePath: "unrelated.md", Header: "Unused", Text: "Uncited resource with private metadata."},
 	}}}}
-	searcher := &fakeSearcher{chunks: []search.Chunk{{Text: "Current evidence"}}}
+	searcher := &fakeSearcher{chunks: []search.Chunk{{FilePath: "upload.md", Text: "Current evidence"}}}
 	gen := &fakeGenerator{tokens: []string{"Current answer"}}
 	d := NewDependencies(DependenciesConfig{History: h, Rewriter: &fakeRewriter{rewritten: query}, Generator: gen, Searcher: searcher})
 	turn := d.StartTurn(context.Background(), Request{Query: query, SessionID: "s1", Generate: true})

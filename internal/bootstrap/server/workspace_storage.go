@@ -180,6 +180,7 @@ func (services *providers) connect(cfg *config.Config, log *slog.Logger, store d
 		DestructiveGate:   services.gates.AcquireFunc(gates.Destructive),
 		Telemetry:         services.telemetry,
 		ContextualEnabled: cfg.Enrichment.Contextual.Enabled,
+		StructuralEnabled: cfg.Enrichment.Structural,
 		Retry: indexing.RetryConfig{
 			MaxAttempts:     cfg.Ingest.MaxAttempts,
 			InitialInterval: cfg.Ingest.InitialInterval,
