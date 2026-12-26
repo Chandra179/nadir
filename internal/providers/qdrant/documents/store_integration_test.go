@@ -43,6 +43,7 @@ func TestQdrantStoreIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := s.ReplaceDocument(ctx, "integration.md", "integration-sha", []indexing.IndexedChunk{{
+		Preview:    "# Original",
 		Text:       "integration test document",
 		FilePath:   "integration.md",
 		LineStart:  1,
@@ -52,6 +53,14 @@ func TestQdrantStoreIntegration(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
+	checkPreview := func(sha, want string) {
+		t.Helper()
+		got, err := s.DocumentPreview(ctx, "integration.md", sha)
+		if err != nil || got != want {
+			t.Fatalf("preview %s: %q, err %v", sha, got, err)
+		}
+	}
+	checkPreview("integration-sha", "# Original")
 	results, err := s.HybridSearch(ctx, []float32{1, 0, 0}, "integration document", 1, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -61,6 +70,7 @@ func TestQdrantStoreIntegration(t *testing.T) {
 	}
 
 	if err := s.ReplaceDocument(ctx, "integration.md", "integration-sha-v2", []indexing.IndexedChunk{{
+		Preview:    "# Replacement",
 		Text:       "replacement document",
 		FilePath:   "integration.md",
 		LineStart:  1,
@@ -78,9 +88,12 @@ func TestQdrantStoreIntegration(t *testing.T) {
 		t.Fatalf("results after replacement = %+v, want only the active new version", results)
 	}
 
+	checkPreview("integration-sha", "")
+	checkPreview("integration-sha-v2", "# Replacement")
 	if err := s.DeleteAll(ctx); err != nil {
 		t.Fatalf("reset document collection: %v", err)
 	}
+	checkPreview("integration-sha-v2", "")
 	results, err = s.HybridSearch(ctx, []float32{1, 0, 0}, "replacement document", 10, nil)
 	if err != nil {
 		t.Fatalf("search after reset: %v", err)

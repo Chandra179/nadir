@@ -39,7 +39,7 @@ func TestRecheckOverview(t *testing.T) {
 				{{FilePath: paper, Header: "Abstract", LineStart: 2, Text: "We introduce 3FS.", SourceSHA: "v1"}, {FilePath: "other.pdf", Text: "unrelated"}},
 				{{FilePath: paper, Header: "Evaluation", LineStart: 55, Text: "DAOS is a baseline.", SourceSHA: "v1"}},
 			}}
-			d := NewDependencies(DependenciesConfig{Adaptive: name == "adaptive", HasDocuments: func(context.Context) (bool, error) { return true, nil }, Generator: g, History: &fakeHistory{priorTurns: []history.Turn{previous}}, Searcher: s})
+			d := NewDependencies(DependenciesConfig{Adaptive: name == "adaptive", HasDocuments: func(context.Context) (bool, error) { return true, nil }, Generator: g, History: &fakeHistory{priorTurns: []history.Turn{previous, {Failed: true}}}, Searcher: s})
 			turn := d.StartTurn(t.Context(), Request{Query: "you sure?", SessionID: "s", Generate: true, TopK: 5})
 			if _, end := drain(t, d, turn); end != EventDone {
 				t.Fatal(end)
@@ -102,7 +102,7 @@ func TestRefineBibliographyOnly(t *testing.T) {
 	d := NewDependencies(DependenciesConfig{Searcher: s})
 	var trace Turn
 	result, err := d.retrieve(t.Context(), Request{Generate: true, TopK: 1}, "How is it built?", followup{}, &trace)
-	if len(s.requests) != 2 || trace.RetryQuery != s.requests[1].Query {
+	if len(s.requests) != 2 || trace.SearchAttempts != 2 || trace.RetryReason != "weak_evidence" || trace.RetryQuery != s.requests[1].Query {
 		t.Fatal("retry missing from trace")
 	}
 	if err != nil || len(result.Chunks) != 1 || result.Chunks[0].Header != "Abstract" || len(s.requests) != 2 || !s.requests[1].SkipCache {
@@ -187,5 +187,17 @@ func TestSearchBudgetPolicy(t *testing.T) {
 	}
 	if retry := f.retryQuery(strings.Repeat("term ", 1600), weak, true); retry == "" || len(retry) > 8192 {
 		t.Fatal("invalid additional search")
+	}
+}
+
+func TestChallengeAfterDocumentsRemoved(t *testing.T) {
+	h := history.Turn{Query: "Which system?", Answer: "3FS [1].", Citations: []history.Citation{{Number: 1, FilePath: "paper.pdf"}}}
+	d := NewDependencies(DependenciesConfig{Adaptive: true, HasDocuments: func(context.Context) (bool, error) { return false, nil }, Generator: &conversationFake{fakeGenerator: &fakeGenerator{}}, History: &fakeHistory{priorTurns: []history.Turn{h}}, Searcher: &probeSearch{}})
+	turn := d.StartTurn(t.Context(), Request{Query: "Tem certeza?", SessionID: "s", Generate: true, TopK: 5})
+	if text, end := drain(t, d, turn); end != EventDone || !strings.Contains(text, "no longer indexed") {
+		t.Fatal(text, end)
+	}
+	if err := d.Drain(t.Context()); err != nil {
+		t.Fatal(err)
 	}
 }

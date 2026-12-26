@@ -10,10 +10,14 @@
 
 ## P0 — trustworthy answers
 
-- [ ] Test policy lookup, conflicting revisions, absent facts, corrections and permission isolation in an evaluation harness. Track citation accuracy separately from retrieval recall.
-- [ ] Check each factual claim against its cited version. Flag unsupported statements, contradictory sources and ambiguous effective dates. Preserve page, section, table and figure references.
-- [ ] Track active file and subject across turns. Handle multilingual challenges, edited turns and deleted files. Test quota exhaustion and guest versus signed-in behavior.
-- [ ] Make each search observable with a bounded execution budget. Include cancellation, retry reason and attempt count.
+- [x] Test policy lookup, conflicting revisions, absent facts, corrections and permission isolation in an evaluation harness. Track citation accuracy separately from retrieval recall.
+- [x] Check each factual claim against its cited version. Flag unsupported statements, contradictory sources and ambiguous effective dates. Preserve page, section, table and figure references.
+- [x] Track active file and subject across turns. Handle multilingual challenges, edited turns and deleted files. Test quota exhaustion and guest versus signed-in behavior.
+- [x] Make each search observable with a bounded execution budget. Include cancellation, retry reason and attempt count.
+
+- [x] Open inline citations in a version-checked text preview and highlight the passage. Fall back to a labeled excerpt for older uploads.
+
+The [claim check](internal/edge/http/README.md) runs on demand at sentence granularity. The [policy evaluation](eval/README.md) covers synthetic documents and guest isolation. The production rollout checks below remain separate.
 
 ## P1 — bounded research agent
 

@@ -82,3 +82,30 @@ func importedNames(files []indexing.FileResult) []string {
 	}
 	return names
 }
+
+// DocumentPreview resolves a workspace key, never a local filesystem path.
+func (d *dependencies) DocumentPreview(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	q := r.URL.Query()
+	path, sha := q.Get("file_path"), q.Get("source_sha")
+	if path == "" || sha == "" || len(q["file_path"]) != 1 || len(q["source_sha"]) != 1 {
+		respond.JSON(w, http.StatusBadRequest, map[string]string{"error": "file_path and source_sha are required"})
+		return
+	}
+	if d.documentPreview == nil {
+		respond.JSON(w, http.StatusServiceUnavailable, map[string]string{"error": "document preview is unavailable"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), d.readinessTimeout)
+	defer cancel()
+	text, err := d.documentPreview(ctx, path, sha)
+	if err != nil {
+		respond.JSON(w, http.StatusServiceUnavailable, map[string]string{"error": "could not load document preview"})
+		return
+	}
+	if text == "" {
+		respond.JSON(w, http.StatusNotFound, map[string]string{"error": "no preview for this document version"})
+		return
+	}
+	respond.JSON(w, http.StatusOK, map[string]string{"text": text})
+}

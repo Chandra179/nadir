@@ -56,6 +56,8 @@ type Turn struct {
 	Query          string
 	RewrittenQuery string
 	RetryQuery     string
+	RetryReason    string
+	SearchAttempts int
 	Subject        *Subject
 	AttachedFiles  []string
 	TopK           int

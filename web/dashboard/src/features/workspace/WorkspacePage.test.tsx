@@ -11,6 +11,7 @@ const jsonResponse = (body: unknown, status = 200) => new Response(JSON.stringif
 describe("WorkspacePage", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    window.history.replaceState({}, "", "/");
   });
 
   it("shows the submitted question while retrieval is still pending", async () => {
@@ -48,6 +49,22 @@ describe("WorkspacePage", () => {
       streaming: false,
     }));
     await waitFor(() => expect(screen.queryByText("Thinking…")).not.toBeInTheDocument());
+  });
+
+  it("discards late submissions when navigating to a new chat", async () => {
+    const user = userEvent.setup();
+    let resolve!: (response: Response) => void;
+    const pending = new Promise<Response>((done) => { resolve = done; });
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) =>
+      String(input).endsWith("/turns") ? pending : jsonResponse({ enabled: true, sessions: [] })));
+    render(<WorkspacePage />);
+    const composer = screen.getByPlaceholderText("Ask about your documents…");
+    await user.type(composer, "old question{Enter}");
+    await user.click(screen.getByRole("button", { name: "New chat" }));
+    await act(async () => resolve(jsonResponse({ query: "old question", session_id: "old", results: [], answer: "late answer" })));
+    expect(screen.queryByText("late answer")).toBeNull();
+    expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled();
+    expect(window.location.pathname).toBe("/");
   });
 
   it("offers retry when a stalled upload times out", async () => {

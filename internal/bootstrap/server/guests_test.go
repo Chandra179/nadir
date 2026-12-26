@@ -55,6 +55,12 @@ func TestGuestIsolationAndCleanup(t *testing.T) {
 	}
 	request("POST", api.RouteDocuments, a, 429)
 	request("POST", api.RouteTurns, a, 201)
+	for range 19 {
+		request("POST", api.RouteVerifyClaims, a, 201)
+	}
+	request("POST", api.RouteVerifyClaims, a, 429)
+	request("POST", api.RouteTurns, a, 429)
+	request("GET", api.RouteDocumentPreview, a, 201)
 	request("DELETE", guestPath, a, 204)
 	request("GET", api.RouteDocuments, a, 401)
 	request("GET", api.RouteDocuments, b, 202)

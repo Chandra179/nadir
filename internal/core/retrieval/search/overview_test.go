@@ -49,7 +49,7 @@ func TestOverviewAndReranker(t *testing.T) {
 }
 
 func TestSectionRankingPreservesExplicitReferences(t *testing.T) {
-	c := []SearchCandidate{{Header: "Paper > References"}, {Header: "Main"}}
+	c := []SearchCandidate{{Header: "Details", SectionPath: "Paper > References > Details"}, {Header: "Main"}}
 	rankSections(c, "Which references mention DAOS?")
 	if c[0].Header == "Main" {
 		t.Fatal("ignored explicit reference request")

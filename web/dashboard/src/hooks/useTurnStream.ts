@@ -59,28 +59,29 @@ export function useTurnStream(options: Options) {
     source.addEventListener("metadata", (event) => {
       if (sourceRef.current !== source || !isNewEvent(event)) return;
       try {
-        const { answer_mode, results, count, citations, rewritten_query, retry_query, elapsed_ms, from_cache } =
+        const { answer_mode, results, count, citations, rewritten_query, retry_query, retry_reason, search_attempts, elapsed_ms, from_cache } =
           JSON.parse((event as MessageEvent<string>).data) as Turn;
-        optionsRef.current.onMetadata?.(turnID, { answer_mode, results, count, citations, rewritten_query, retry_query, elapsed_ms, from_cache });
+        optionsRef.current.onMetadata?.(turnID, { answer_mode, results, count, citations, rewritten_query, retry_query, retry_reason, search_attempts, elapsed_ms, from_cache });
       } catch {
         finish();
         optionsRef.current.onResync();
       }
     });
     source.addEventListener("token", (event) => {
-      if (isNewEvent(event)) optionsRef.current.onToken(turnID, (event as MessageEvent<string>).data);
+      if (sourceRef.current === source && isNewEvent(event)) optionsRef.current.onToken(turnID, (event as MessageEvent<string>).data);
     });
     source.addEventListener("done", () => {
+      if (sourceRef.current !== source) return;
       finish();
       optionsRef.current.onDone(turnID);
     });
     source.addEventListener("generror", (event) => {
-      if (!isNewEvent(event)) return;
+      if (sourceRef.current !== source || !isNewEvent(event)) return;
       finish();
       optionsRef.current.onGenerationError(turnID, (event as MessageEvent<string>).data);
     });
     source.addEventListener("resync", (event) => {
-      if (!isNewEvent(event)) return;
+      if (sourceRef.current !== source || !isNewEvent(event)) return;
       finish();
       optionsRef.current.onResync();
     });

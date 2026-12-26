@@ -74,3 +74,36 @@ func TestFailedDuplicateCannotAppearImported(t *testing.T) {
 		t.Fatalf("import names=%v", got)
 	}
 }
+
+func TestDocumentPreview(t *testing.T) {
+	const raw = "<!-- Page 1 -->\n# Paper\n\n|A|B|"
+	d := NewDependencies(DependenciesConfig{DocumentPreview: func(ctx context.Context, path, sha string) (string, error) {
+		if path == "offline" {
+			return "", errors.New("private provider failure")
+		}
+		if path == "doc A.pdf" && sha == "current" {
+			return raw, nil
+		}
+		return "", nil
+	}})
+	router := NewRouter(http.NewServeMux(), d)
+	for _, tc := range []struct {
+		q    string
+		want int
+	}{
+		{"file_path=doc+A.pdf&source_sha=current", 200},
+		{"file_path=doc+A.pdf", 400},
+		{"source_sha=current", 400},
+		{"file_path=doc+A.pdf&source_sha=current&source_sha=old", 400},
+		{"file_path=doc+A.pdf&source_sha=old", 404},
+		{"file_path=deleted&source_sha=current", 404},
+		{"file_path=offline&source_sha=current", 503},
+	} {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest("GET", RouteDocumentPreview+"?"+tc.q, nil))
+		var body map[string]string
+		if rec.Code != tc.want || rec.Header().Get("Cache-Control") != "private, no-store" || json.Unmarshal(rec.Body.Bytes(), &body) != nil || bytes.Contains(rec.Body.Bytes(), []byte("private provider")) || ((tc.want == 200) != (body["text"] == raw)) {
+			t.Errorf("%s: %d %s", tc.q, rec.Code, rec.Body.String())
+		}
+	}
+}

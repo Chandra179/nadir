@@ -12,7 +12,7 @@ func documentTitle(text string) string {
 		line, rest, _ := strings.Cut(text, "\n")
 		text = rest
 		line = strings.TrimSpace(strings.TrimPrefix(line, "\ufeff"))
-		if line == "" {
+		if line == "" || (strings.HasPrefix(line, "<!-- Page ") && strings.HasSuffix(line, " -->")) {
 			continue
 		}
 		if !strings.HasPrefix(line, "# ") {

@@ -146,6 +146,9 @@ func TestRunUsesDocumentIntakeBeforeIndexingPDF(t *testing.T) {
 	if string(intake.data) != "pdf bytes" || chunkerFake.text != "# converted report.pdf" {
 		t.Fatalf("document intake did not feed Markdown to indexing: data=%q text=%q", intake.data, chunkerFake.text)
 	}
+	if len(storeFake.replaced) != 1 || storeFake.replaced[0].Preview != chunkerFake.text || storeFake.replacedSHA != contentSHA(intake.data) {
+		t.Fatal("preview must retain converted text under original PDF hash")
+	}
 	if storeFake.replacedPath != "report.pdf" || storeFake.replacedSHA == "" || len(storeFake.replaced) != 1 || storeFake.replaced[0].FilePath != "report.pdf" {
 		t.Fatalf("source identity was not preserved: path=%q sha=%q chunks=%+v", storeFake.replacedPath, storeFake.replacedSHA, storeFake.replaced)
 	}

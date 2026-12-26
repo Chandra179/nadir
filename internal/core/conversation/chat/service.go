@@ -396,8 +396,13 @@ func (d *dependencies) rewriteQuery(ctx context.Context, req Request, follow *fo
 			slog.String("session_id", sessionID), slog.String("error_label", observability.ErrorLabel(err)))
 		return query, "", nil
 	}
+	var lastTurn history.Turn
 	prior := make([]rewriting.Turn, 0, len(turns))
 	for _, t := range turns {
+		if t.Failed || t.GenerateError != "" || t.Error != "" {
+			continue
+		}
+		lastTurn = t
 		prior = append(prior, rewriting.Turn{Query: t.Query, Answer: referenceAnswer(t)})
 	}
 	if len(prior) == 0 {
@@ -409,7 +414,9 @@ func (d *dependencies) rewriteQuery(ctx context.Context, req Request, follow *fo
 	// Reference context does not establish facts. It identifies what the user
 	// is asking about even when the search rewrite omits intent or qualifiers.
 	last := prior[len(prior)-1]
-	lastTurn := turns[len(turns)-1]
+	if namedSource.MatchString(query) {
+		return query, "", nil
+	}
 	needsReference := needsTurnReference(query, lastTurn)
 	reference := "\nPrior user question (reference context only): " + truncateToTokens(last.Query, d.referenceBudget()/3) +
 		"\nPrior answer (reference context only; verify claims against the document evidence): " + truncateToTokens(last.Answer, d.referenceBudget()*2/3)
@@ -480,6 +487,8 @@ func (d *dependencies) persistTurn(ctx context.Context, req Request, turn Turn, 
 		Query:          req.Query,
 		RewrittenQuery: turn.RewrittenQuery,
 		RetryQuery:     turn.RetryQuery,
+		RetryReason:    turn.RetryReason,
+		SearchAttempts: turn.SearchAttempts,
 		Subject:        turn.Subject,
 		AttachedFiles:  req.AttachedFiles,
 		TopK:           req.TopK,

@@ -43,10 +43,10 @@ func (d *dependencies) conversation(ctx context.Context, req Request, available 
 		if h.Failed || h.GenerateError != "" || h.Error != "" {
 			continue
 		}
-		if i == len(turns)-1 {
+		if len(in.History) == 0 {
 			*follow = resolveFollowup(req, h)
 		}
-		if !follow.verify && req.Filter == nil && len(req.AttachedFiles) == 0 && i == len(turns)-1 && needsTurnReference(req.Query, h) {
+		if !follow.verify && req.Filter == nil && len(req.AttachedFiles) == 0 && len(in.History) == 0 && !namedSource.MatchString(req.Query) && needsTurnReference(req.Query, h) {
 			t.Subject = selectedSubject(h)
 		}
 		q := truncateToTokens(h.Query, left/3)
@@ -111,6 +111,10 @@ func (d *dependencies) route(ctx context.Context, stream *turnStream, req Reques
 	in, err := d.conversation(ctx, req, available, t, &follow)
 	if err != nil {
 		return nil, err
+	}
+	if !available && len(follow.files) > 0 {
+		d.announce(stream, t, "upload", start)
+		return singleAnswer("The previous documents are no longer indexed. Upload them again to check the answer."), nil
 	}
 	if available && follow.verify {
 		return d.retrieveGrounded(ctx, stream, req, t, start, in, follow.question, follow)

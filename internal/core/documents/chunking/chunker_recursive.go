@@ -21,6 +21,12 @@ func (c *dependencies) isTOCChunk(text string) bool {
 			matches++
 		}
 	}
+	// A single short numeric fact or figure caption ("Figure 1", "p95
+	// latency is 24") is not a table of contents. Keep it unless it is a
+	// standalone page pointer.
+	if nonEmpty == 1 && !strings.HasPrefix(strings.ToLower(strings.TrimSpace(text)), "see ") {
+		return false
+	}
 	return nonEmpty > 0 && float64(matches)/float64(nonEmpty) >= c.tocThreshold
 }
 

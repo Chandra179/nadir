@@ -1,8 +1,10 @@
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Root, Element, ElementContent } from "hast";
+import SourcePreview from "./SourcePreview";
+import ClaimChecks from "./ClaimChecks";
 import Icon from "../../components/Icon";
-import { useEffect, useId, useState } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useState } from "react";
 
 import type { Citation, Result, Turn } from "../../lib/api-contract";
 
@@ -81,7 +83,7 @@ function EditForm({ editQuery, onEditQueryChange, onSubmit, onCancel }: { editQu
           value={editQuery}
           onChange={(event) => onEditQueryChange(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey) {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
               onSubmit();
             }
@@ -107,6 +109,8 @@ function SearchTrace({ turn }: { turn: Turn }) {
     query: turn.query,
     ...(turn.rewritten_query ? { rewritten: turn.rewritten_query } : {}),
     ...(turn.retry_query ? { retry: turn.retry_query } : {}),
+    search_attempts: turn.search_attempts,
+    retry_reason: turn.retry_reason,
     top_k: turn.top_k,
     generate: turn.generate,
   }, null, 2);
@@ -120,10 +124,15 @@ function SearchTrace({ turn }: { turn: Turn }) {
           <span className="text-muted">Retrieve relevant passages</span>
         </div>
         <div className="ml-0.5 mt-1.5 border-l-[1.5px] border-line pl-3.5">
-          <button type="button" onClick={() => setOpen((value) => !value)} className="w-full text-left flex items-center gap-1.5 py-0.5 text-[13px] text-muted font-mono">
+          <button type="button" onClick={() => setOpen((value) => !value)} className="w-full text-left flex items-center gap-1.5 py-0.5 wrap-anywhere text-[13px] text-muted font-mono">
             <svg className={`w-2.5 h-2.5 text-muted transition-transform ${open ? "rotate-90" : ""}`} viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
             <span><b className="text-ink font-semibold">Search</b> · &quot;{turn.rewritten_query || turn.query}&quot;</span>
           </button>
+          {!!turn.search_attempts && <p className="mt-1 text-xs">
+            {turn.search_attempts} {turn.search_attempts === 1 ? "search" : "searches"}
+            {turn.retry_reason === "weak_evidence" && " · First search lacked evidence"}
+            {turn.retry_reason === "verify_previous_answer" && " · Rechecked previous answer"}
+          </p>}
           {turn.retry_query && <p className="ml-2 break-words text-sm">Follow-up search · {turn.retry_query}</p>}
           {open && (
             <div className="pt-2">
@@ -196,7 +205,7 @@ function citationNodes() {
   return (tree: Root) => visit(tree);
 }
 
-function AnswerText({ text, citations, sourcePrefix, onCitation }: { text: string; citations: Citation[]; sourcePrefix: string; onCitation: (number: number) => void }) {
+const AnswerText = memo(function AnswerText({ text, citations, sourcePrefix, onCitation }: { text: string; citations: Citation[]; sourcePrefix: string; onCitation: (number: number) => void }) {
   const byNumber = new Map(citations.map((citation) => [citation.number, citation]));
   return <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[citationNodes]} skipHtml
     components={{
@@ -212,7 +221,7 @@ function AnswerText({ text, citations, sourcePrefix, onCitation }: { text: strin
           const citation = byNumber.get(Number(token));
           if (!citation) return grouped || !byNumber.has(Number(marker.slice(1,-1))) ? token : null;
           return <a key={i} href={`#${sourcePrefix}-${citation.number}`}
-            onClick={() => onCitation(citation.number)}
+            onClick={(event) => { if (citation.source_sha) event.preventDefault(); onCitation(citation.number); }}
             aria-label={`Source ${citation.number}: ${citation.file_path}${citation.line_start > 0 ? `, line ${citation.line_start}` : ""}`}
             title={citation.file_path}
             className="mx-0.5 inline-block rounded-md bg-wash px-1 align-super text-[11px] font-medium leading-4 text-accent hover:bg-accent hover:text-white">
@@ -221,7 +230,7 @@ function AnswerText({ text, citations, sourcePrefix, onCitation }: { text: strin
         })}</>;
       },
     }}>{text}</Markdown>;
-}
+});
 
 function EvidenceSources({ citations, sourcePrefix, selected, onSelect }: { citations: Citation[]; sourcePrefix: string; selected: number | null; onSelect: (number: number | null) => void }) {
   const [expanded, setExpanded] = useState(false);
@@ -284,9 +293,17 @@ function LegacySources({ turn }: { turn: Turn }) {
 export default function TurnCard({ onAddFiles, turn, sequence = turn.sequence ?? 0, editing = false, editQuery = turn.query, onEdit, onEditQueryChange = () => {}, onEditSubmit = () => {}, onCancelEdit = () => {}, pending = false }: Props) {
   const sourcePrefix = `answer-source-${useId().replaceAll(":", "")}`;
   const [selectedCitation, setSelectedCitation] = useState<number | null>(null);
-  const used = new Set(Array.from((turn.answer ?? "").replace(/```[\s\S]*?```|`[^`]*`/g, "").matchAll(/\[\s*(\d+(?:\s*,\s*\d+)*)\s*\]/g))
-    .flatMap((match) => match[1].split(",").map(Number)));
-  const citations = (turn.citations ?? []).filter((source) => used.has(source.number));
+  const [preview, setPreview] = useState<Citation>();
+  const showCitation = useCallback((id: number | null) => {
+    setSelectedCitation(id);
+    const source = turn.citations?.find((item) => item.number === id);
+    if (source?.source_sha) setPreview(source);
+  }, [turn.citations]);
+  const citations = useMemo(() => {
+    const used = new Set(Array.from((turn.answer ?? "").replace(/```[\s\S]*?```|`[^`]*`/g, "").matchAll(/\[\s*(\d+(?:\s*,\s*\d+)*)\s*\]/g))
+      .flatMap((match) => match[1].split(",").map(Number)));
+    return (turn.citations ?? []).filter((source) => used.has(source.number));
+  }, [turn.answer, turn.citations]);
   if (pending) {
     return (
       <div className="mb-8" data-pending-turn>
@@ -341,6 +358,7 @@ export default function TurnCard({ onAddFiles, turn, sequence = turn.sequence ??
         )}
       </div>
 
+      {turn.answer_mode === "canceled" && <p className="text-sm text-muted">Response stopped</p>}
       {turn.error ? (
         <p className="text-[14px] text-danger">{turn.error}</p>
       ) : (
@@ -357,9 +375,12 @@ export default function TurnCard({ onAddFiles, turn, sequence = turn.sequence ??
 
           {hasAnswer && (
             <div className={`nadir-turn-a text-[15px] text-ink leading-[1.6] ${turn.streaming ? "nadir-streaming" : ""}`}>
-              <div className="answer-markdown" data-copy-text><AnswerText text={turn.answer ?? ""} citations={citations} sourcePrefix={sourcePrefix} onCitation={setSelectedCitation} /></div>
+              <div className="answer-markdown" data-copy-text><AnswerText text={turn.answer ?? ""} citations={citations} sourcePrefix={sourcePrefix} onCitation={showCitation} /></div>
               <div className="nadir-msg-actions flex items-center gap-0.5 mt-1.5 -ml-1.5"><CopyButton text={turn.answer ?? ""} /></div>
-              <EvidenceSources citations={citations} sourcePrefix={sourcePrefix} selected={selectedCitation} onSelect={setSelectedCitation} />
+              <EvidenceSources citations={citations} sourcePrefix={sourcePrefix} selected={selectedCitation} onSelect={showCitation} />
+              {preview && <SourcePreview key={preview.number} citation={preview} onClose={() => setPreview(undefined)} />}
+              {searched && !turn.streaming && !turn.generate_error && turn.session_id && turn.answer && !!turn.citations?.length &&
+                <ClaimChecks key={turn.answer} turn={turn} onCitation={(id) => setPreview(turn.citations?.find((c) => c.number === id))} />}
               <LegacySources turn={turn} />
               {turn.answer_mode === "upload" && !turn.streaming && (
                 <button type="button" disabled={!onAddFiles} onClick={onAddFiles}

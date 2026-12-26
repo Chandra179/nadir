@@ -33,6 +33,8 @@ type Turn struct {
 	Query          string
 	RewrittenQuery string // set only when the rewriter changed the query
 	RetryQuery     string
+	RetryReason    string
+	SearchAttempts int
 	Subject        *history.Subject // explicit conversation reference; never evidence
 	Chunks         []search.Chunk
 	Citations      []Citation // only evidence admitted to answer generation

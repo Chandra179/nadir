@@ -22,6 +22,7 @@ type workspaceStorage struct {
 	Ingest           indexing.Ingest
 	Reset            func(context.Context) error
 	HasDocuments     func(context.Context) (bool, error)
+	DocumentPreview  func(context.Context, string, string) (string, error)
 	DocumentVersions func(context.Context) (map[string]string, error)
 }
 
@@ -111,6 +112,7 @@ func (services *providers) openStorage(ctx context.Context, cfg *config.Config, 
 }
 
 type documentStore interface {
+	DocumentPreview(context.Context, string, string) (string, error)
 	GetAllFileSHAs(context.Context) (map[string]string, error)
 	HasDocuments(context.Context) (bool, error)
 	DeleteAll(context.Context) error
@@ -201,5 +203,6 @@ func (services *providers) connect(cfg *config.Config, log *slog.Logger, store d
 		Searcher: searcher, Ingest: ingestService, Reset: ingestService.DeleteAll,
 		HasDocuments:     store.HasDocuments,
 		DocumentVersions: store.GetAllFileSHAs,
+		DocumentPreview:  store.DocumentPreview,
 	}
 }

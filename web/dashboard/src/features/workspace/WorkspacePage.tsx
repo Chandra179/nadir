@@ -50,6 +50,8 @@ export default function WorkspacePage({ google = false, guest = false, loginFail
   const uploading = attachments.some((item) => item.batch !== undefined);
   const blocked = uploading || attachments.some((item) => item.error);
   const [documentRevision, setDocumentRevision] = useState(0);
+  const navigation = useRef(0);
+  const followStream = useRef(true);
   const readerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -96,6 +98,7 @@ export default function WorkspacePage({ google = false, guest = false, loginFail
   }, []);
 
   const onResync = useCallback(() => {
+    const view = navigation.current;
     setBusy(false);
     if (!activeSessionID) {
       setError("The live answer window expired. Start the conversation again.");
@@ -103,10 +106,11 @@ export default function WorkspacePage({ google = false, guest = false, loginFail
     }
     void getSession(activeSessionID)
       .then((detail) => {
+        if (view !== navigation.current) return;
         setTurns(detail.turns.map(withSequence));
         setError("The live answer window expired; the conversation was reloaded.");
       })
-      .catch((cause) => setError(messageFrom(cause, "Could not reload conversation")));
+      .catch((cause) => { if (view === navigation.current) setError(messageFrom(cause, "Could not reload conversation")); });
   }, [activeSessionID]);
 
   const onDisconnected = useCallback(() => {
@@ -127,27 +131,36 @@ export default function WorkspacePage({ google = false, guest = false, loginFail
 
   useEffect(() => {
     const reader = readerRef.current;
-    if (reader) reader.scrollTop = reader.scrollHeight;
+    if (reader && followStream.current) reader.scrollTop = reader.scrollHeight;
   }, [pendingTurn, turns]);
 
-  const selectSession = useCallback(async (id: string) => {
+  const selectSession = useCallback(async (id: string, push = true) => {
+    const view = ++navigation.current;
+    setBusy(true);
     closeStream();
     setPendingTurn(null);
     setError(null);
     try {
       const detail = await getSession(id);
+      if (view !== navigation.current) return;
+      followStream.current = true;
       setActiveSessionID(id);
       setAttachments([]);
       setTurns(detail.turns.map(withSequence));
       setEditSequence(null);
       setEditQuery("");
-      if (!guest) window.history.pushState({}, "", `/sessions/${encodeURIComponent(id)}`);
+      if (!guest && push) window.history.pushState({}, "", `/sessions/${encodeURIComponent(id)}`);
     } catch (cause) {
-      setError(messageFrom(cause, "Could not load conversation"));
+      if (view === navigation.current) setError(messageFrom(cause, "Could not load conversation"));
+    } finally {
+      if (view === navigation.current) setBusy(false);
     }
   }, [closeStream, guest]);
 
-  const newChat = useCallback(() => {
+  const newChat = useCallback((push = true) => {
+    ++navigation.current;
+    followStream.current = true;
+    setBusy(false);
     closeStream();
     setActiveSessionID(null);
     setTurns([]);
@@ -158,28 +171,30 @@ export default function WorkspacePage({ google = false, guest = false, loginFail
     setAttachments([]);
     setError(null);
     setSidebarOpen(false);
-    if (!guest) window.history.pushState({}, "", "/");
+    if (!guest && push) window.history.pushState({}, "", "/");
   }, [closeStream, guest]);
 
   useEffect(() => {
     if (guest) return;
     void refreshSessions();
     const id = window.location.pathname.match(/^\/sessions\/([^/]+)$/)?.[1];
-    if (id) void selectSession(decodeURIComponent(id));
+    if (id) void selectSession(decodeURIComponent(id), false);
 
     const onPopState = () => {
       const current = window.location.pathname.match(/^\/sessions\/([^/]+)$/)?.[1];
-      if (current) void selectSession(decodeURIComponent(current));
-      else newChat();
+      if (current) void selectSession(decodeURIComponent(current), false);
+      else newChat(false);
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
   }, [guest, newChat, refreshSessions, selectSession]);
 
-  const submit = useCallback(async (requestedQuery = query, requestedEditSequence: number | null = editSequence) => {
+  const submit = useCallback(async (requestedQuery = query, requestedEditSequence: number | null = null) => {
     const text = requestedQuery.trim();
     if (!text || busy || blocked) return;
 
+    const view = navigation.current;
+    followStream.current = true;
     const editing = requestedEditSequence !== null;
     const originalTurn = editing ? turns[requestedEditSequence] : undefined;
     const files = editing ? (originalTurn?.attached_files ?? []) : attachments.map((item) => item.name);
@@ -212,6 +227,7 @@ export default function WorkspacePage({ google = false, guest = false, loginFail
         edit: editing,
         edit_sequence: requestedEditSequence ?? undefined,
       });
+      if (view !== navigation.current) return;
       const nextSessionID = turn.session_id || activeSessionID;
       if (nextSessionID && nextSessionID !== activeSessionID) {
         setActiveSessionID(nextSessionID);
@@ -227,12 +243,14 @@ export default function WorkspacePage({ google = false, guest = false, loginFail
         void refreshSessions();
       }
     } catch (cause) {
+      if (view !== navigation.current) return;
+      if (editing) setTurns(turns);
       setPendingTurn(null);
       setBusy(false);
       if (!editing) setQuery((draft) => draft || requestedQuery);
       setError(messageFrom(cause, "Could not start turn"));
     }
-  }, [activeSessionID, attachments, blocked, busy, editSequence, guest, query, refreshSessions, startStream, turns]);
+  }, [activeSessionID, attachments, blocked, busy, guest, query, refreshSessions, startStream, turns]);
 
   const upload = useCallback(async (files: File[], replace?: string) => {
     const batch = Symbol();
@@ -306,9 +324,13 @@ export default function WorkspacePage({ google = false, guest = false, loginFail
 
   const stop = useCallback(() => {
     if (!activeTurnID) return;
-    void cancelTurn(activeTurnID).finally(() => {
-      closeStream();
-      setBusy(false);
+    closeStream();
+    const view = navigation.current;
+    setTurns((current) => current.map((turn) => turn.turn_id === activeTurnID
+      ? { ...turn, streaming: false, answer_mode: "canceled" } : turn));
+    setBusy(false);
+    void cancelTurn(activeTurnID).catch((cause) => {
+      if (view === navigation.current) setError(messageFrom(cause, "Could not stop response"));
     });
   }, [activeTurnID, closeStream]);
 
@@ -321,7 +343,7 @@ export default function WorkspacePage({ google = false, guest = false, loginFail
       collapsed={!mobile && collapsed}
       onToggle={() => mobile ? setSidebarOpen(false) : setCollapsed((value) => !value)}
       onSelect={(id) => { setSidebarOpen(false); void selectSession(id); }}
-      onNew={newChat}
+      onNew={() => newChat()}
       onDelete={(session) => { setSidebarOpen(false); setDeleteSessionTarget(session); }}
       onSettings={() => { setSidebarOpen(false); setSettingsOpen(true); }}
       onDocuments={() => { setSidebarOpen(false); setDocumentsOpen(true); }}
@@ -371,7 +393,9 @@ export default function WorkspacePage({ google = false, guest = false, loginFail
           </header>
         )}
         <main className={`flex flex-col min-w-0 min-h-0 flex-1 overflow-y-auto ${mobile && !guest ? "pt-14" : ""} ${empty ? "pb-8 justify-center-safe" : ""}`}>
-          <div id="reader" ref={readerRef} className={empty ? "shrink-0" : "flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain"}>
+          <div id="reader" ref={readerRef} onScroll={({ currentTarget }) => {
+            followStream.current = currentTarget.scrollHeight - currentTarget.clientHeight - currentTarget.scrollTop < 72;
+          }} className={empty ? "shrink-0" : "flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain"}>
             <div id="reader-inner" className="mx-auto max-w-[768px] px-5 md:px-6 pt-8 pb-4">
               {loginFailed && <p role="alert" className="mb-4 text-center text-sm text-danger">Google sign-in didn’t finish. You can still chat as a guest.</p>}
               {error && <div className="feedback feedback-err mb-4" role="alert">{error}</div>}
@@ -387,7 +411,7 @@ export default function WorkspacePage({ google = false, guest = false, loginFail
                 <>
                   {turns.map((turn, index) => (
                     <TurnCard
-                      key={`${turn.turn_id ?? turn.query}-${index}`}
+                      key={`${turn.session_id}-${turn.turn_id ?? turn.query}-${index}`}
                       turn={turn}
                       sequence={index}
                       editing={editSequence === index}

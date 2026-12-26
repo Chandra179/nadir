@@ -32,6 +32,9 @@ type UploadFile struct {
 // It contains the vector and enrichment metadata required to publish one
 // version, while storage protocol types remain inside the Adapter.
 type IndexedChunk struct {
+	// Preview is the unmodified Markdown on the first chunk only. It follows
+	// the same publication and deletion lifecycle as the indexed content.
+	Preview     string
 	Text        string
 	WindowText  string
 	FilePath    string

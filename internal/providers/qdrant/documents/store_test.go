@@ -272,7 +272,7 @@ func TestDocumentOpeningsStayScoped(t *testing.T) {
 	}
 	req := p.request
 	must := req.Filter.Must
-	if req.CollectionName != "example" || req.GetLimit() != 12 || req.WithVectors.GetEnable() || !req.WithPayload.GetEnable() || len(req.Filter.MustNot) != 1 || len(must) != 4 || must[0].GetField().GetKey() != "file_path" || must[1].GetField().GetKey() != "source_sha" || must[2].GetField().GetRange().GetLte() != 48 || must[3].GetField().GetKey() != "chunk_index" {
+	if req.CollectionName != "example" || req.GetLimit() != 12 || req.WithVectors.GetEnable() || !reflect.DeepEqual(req.WithPayload.GetExclude().GetFields(), []string{"preview"}) || len(req.Filter.MustNot) != 1 || len(must) != 4 || must[0].GetField().GetKey() != "file_path" || must[1].GetField().GetKey() != "source_sha" || must[2].GetField().GetRange().GetLte() != 48 || must[3].GetField().GetKey() != "chunk_index" {
 		t.Fatalf("unscoped opening request: %v", req)
 	}
 }
@@ -295,5 +295,19 @@ func TestEnsureOpeningIndexes(t *testing.T) {
 	}
 	if len(p.requests) != 1 || p.requests[0].FieldName != "chunk_index" || !p.requests[0].GetWait() || p.requests[0].GetFieldType() != qdrant.FieldType_FieldTypeInteger {
 		t.Fatalf("unexpected indexes: %v", p.requests)
+	}
+}
+
+func TestDocumentPreviewFiltersActiveWorkspaceVersion(t *testing.T) {
+	p := &availabilityPoints{}
+	s := &dependencies{points: p, activeAlias: "private_A"}
+	got, err := s.DocumentPreview(t.Context(), "doc.pdf", "new")
+	if err != nil || got != "" {
+		t.Fatalf("legacy %q %v", got, err)
+	}
+	req := p.request
+	must := req.Filter.Must
+	if req.CollectionName != "private_A" || req.GetLimit() != 1 || req.GetOrderBy().GetKey() != "line_start" || req.WithVectors.GetEnable() || !reflect.DeepEqual(req.WithPayload.GetInclude().GetFields(), []string{"preview"}) || len(req.Filter.MustNot) != 1 || req.Filter.MustNot[0].GetField().GetKey() != "active" || len(must) != 3 || must[0].GetField().GetMatch().GetKeyword() != "doc.pdf" || must[1].GetField().GetMatch().GetKeyword() != "new" || must[2].GetField().GetKey() != "chunk_index" {
+		t.Fatalf("unexpected preview scope %v", req)
 	}
 }
