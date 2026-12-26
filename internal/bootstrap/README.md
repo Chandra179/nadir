@@ -13,7 +13,7 @@
 
 [Provider setup](server/providers.go) shares clients across workspaces.
 [Workspace storage](server/workspace_storage.go) builds indexing and search for each workspace.
-Signed-in users have separate Qdrant collections. Guests use temporary in-memory storage.
+Signed-in users have separate Qdrant collections.
 Run one API replica because active streams and concurrency limits belong to one process.
 
 ## Limits and diagnostics

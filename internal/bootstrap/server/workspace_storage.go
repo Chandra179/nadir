@@ -11,7 +11,6 @@ import (
 	"nadir/internal/core/documents/indexing"
 	"nadir/internal/core/retrieval/cache"
 	"nadir/internal/core/retrieval/search"
-	"nadir/internal/providers/memory"
 	qdrantcache "nadir/internal/providers/qdrant/cache"
 	qdrantstore "nadir/internal/providers/qdrant/documents"
 )
@@ -120,11 +119,6 @@ type documentStore interface {
 	ReplaceDocument(context.Context, string, string, []indexing.IndexedChunk) error
 	HybridSearch(context.Context, []float32, string, int, *search.Filter) (search.HybridSearchResult, error)
 	KeywordSearch(context.Context, string, int, *search.Filter) ([]search.SearchCandidate, error)
-}
-
-// guestStorage deliberately skips all collection and cache initialization.
-func (services *providers) guestStorage(cfg *config.Config, log *slog.Logger) *workspaceStorage {
-	return services.connect(cfg, log, &memory.Documents{}, nil)
 }
 
 func (services *providers) connect(cfg *config.Config, log *slog.Logger, store documentStore, semanticCache cache.SemanticCache) *workspaceStorage {

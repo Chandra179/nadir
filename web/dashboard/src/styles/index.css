@@ -57,7 +57,6 @@
 .question {
   @apply max-w-[85%] sm:max-w-[72%] rounded-[18px] bg-wash px-4 py-2.5 whitespace-pre-wrap text-[15px] leading-relaxed;
 }
-.guest-composer { border-radius: 28px; }
 #reader-inner, .feedback { overflow-wrap: anywhere; }
 .feedback { @apply text-xs text-muted; }
 .feedback-err { @apply text-danger; }

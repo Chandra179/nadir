@@ -1,6 +1,6 @@
 # 0039 — Adaptive chat
 
-Local and signed-in workspaces default to `CHAT_ADAPTIVE=false` until [staging checks](../../TODO.md) pass. Guest workspaces always enable adaptive chat so visitors can ask questions before uploading a file.
+Local and signed-in workspaces default to `CHAT_ADAPTIVE=false` until [staging checks](../../TODO.md) pass.
 
 Adaptive chat decides whether to search. Adaptive reranking decides whether to reorder search results and remains off by default.
 

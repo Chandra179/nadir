@@ -141,15 +141,6 @@ if a sentence mentions two deadlines. Add `--verify` to collect the server's
 claim diagnostics for each saved answer. This checks the response contract
 and prints verdicts without using the server's verdict as a gold label.
 
-On a staging server with guest access enabled, run the isolation probe separately.
-
-```sh
-.local/eval/venv/bin/python -m eval.policy --host http://127.0.0.1:8200 --guest-isolation
-```
-
-It creates two temporary guests, uploads only the synthetic current policy to
-one, and checks the other cannot see its document, conversation or retrieval
-results. This uses hosted inference and deletes both guests afterward.
 Run signed-in account isolation tests separately before sharing company data.
 
 The optional Ragas environment requires Pillow. Track
