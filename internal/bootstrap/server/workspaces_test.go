@@ -54,9 +54,6 @@ func TestPrivateWorkspaceRequiresValidGoogleIdentity(t *testing.T) {
 	}{
 		{"liveness", api.RouteHealth, "", "", http.StatusNoContent},
 		{"unauthenticated", api.RouteSessions, "", "", http.StatusUnauthorized},
-		{"retired workspace", "/api/v1/auth/guest", "", "", http.StatusUnauthorized},
-		{"signed-out documents", api.RouteDocuments, "", "", http.StatusUnauthorized},
-		{"signed-out chat", api.RouteTurns, "", "", http.StatusUnauthorized},
 		{"malformed token", api.RouteSessions, "bad-token", "", http.StatusUnauthorized},
 		{"forged signature", api.RouteSessions, signGoogleClaims(t, otherKey, valid), "", http.StatusUnauthorized},
 		{"wrong audience", api.RouteSessions, signGoogleClaims(t, key, testGoogleClaims(issuer, "other")), "", http.StatusUnauthorized},
@@ -72,7 +69,7 @@ func TestPrivateWorkspaceRequiresValidGoogleIdentity(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			method := http.MethodGet
-			if tc.path == api.RouteTurns || tc.path == api.RouteDocumentsReset || tc.path == "/api/v1/auth/guest" {
+			if tc.path == api.RouteDocumentsReset {
 				method = http.MethodPost
 			}
 			req := httptest.NewRequest(method, tc.path, nil)

@@ -1,4 +1,4 @@
-import { readResponse, request, streamURL } from "../../lib/http";
+import { guestHeaders, isGuest, openGuest, readResponse, request, streamURL } from "../../lib/http";
 import type { DocumentsResponse, IngestResponse } from "../../lib/api-contract";
 
 export function listDocuments(): Promise<DocumentsResponse> {
@@ -6,6 +6,7 @@ export function listDocuments(): Promise<DocumentsResponse> {
 }
 
 export async function ingestDocuments(files: File[], onIndexing: () => void): Promise<IngestResponse> {
+  if (isGuest()) await openGuest();
   const form = new FormData();
   for (const file of files) form.append("files", file);
   return new Promise((resolve, reject) => {
@@ -31,6 +32,7 @@ export async function ingestDocuments(files: File[], onIndexing: () => void): Pr
     };
     xhr.open("POST", streamURL("/api/v1/documents"));
     xhr.timeout = 120_000; // Match the API upload read timeout.
+    for (const [name, value] of Object.entries(guestHeaders())) xhr.setRequestHeader(name, value);
     xhr.send(form);
   });
 }

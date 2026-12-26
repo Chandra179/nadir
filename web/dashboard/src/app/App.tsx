@@ -1,54 +1,57 @@
 import NadirMark from "../components/NadirMark";
 import { useEffect, useState } from "react";
 import WorkspacePage from "../features/workspace/WorkspacePage";
-import { request, streamURL } from "../lib/http";
+import { closeGuest, enterGuestMode, request } from "../lib/http";
 
-type Session = { google: boolean; authenticated: boolean };
+type Session = { guest?: boolean; loginFailed?: boolean; google: boolean; authenticated: boolean };
 
 export default function App() {
   const [session, setSession] = useState<Session | "failed" | null>(null);
 
+  const [generation, setGeneration] = useState(0);
+
   useEffect(() => {
     const controller = new AbortController();
-    const expired = () => setSession({ google: true, authenticated: false });
+    const expired = () => {
+      closeGuest();
+      enterGuestMode();
+      setGeneration((value) => value + 1);
+      setSession({ google: true, authenticated: false, guest: true });
+    };
+    const hide = () => {
+      closeGuest();
+    };
     const restore = (event: PageTransitionEvent) => {
       if (event.persisted) window.location.reload();
     };
+    window.addEventListener("pagehide", hide);
     window.addEventListener("pageshow", restore);
     window.addEventListener("nadir:signed-out", expired);
     void request<Session>("/api/v1/auth/session", { signal: controller.signal })
       .then((status) => {
         if (controller.signal.aborted) return;
-        setSession(status);
+        if (status.google && !status.authenticated) {
+          const loginFailed = new URLSearchParams(location.search).get("login") === "failed";
+          enterGuestMode();
+          setSession({ ...status, guest: true, loginFailed });
+        } else {
+          setSession(status);
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted) setSession("failed");
       });
     return () => {
       controller.abort();
+      closeGuest();
+      window.removeEventListener("pagehide", hide);
       window.removeEventListener("pageshow", restore);
       window.removeEventListener("nadir:signed-out", expired);
     };
   }, []);
 
   if (session && session !== "failed") {
-    if (session.google === false || session.authenticated === true) {
-      return <WorkspacePage google={session.google} />;
-    }
-    const failed = new URLSearchParams(location.search).get("login") === "failed";
-    return (
-      <main className="grid min-h-full place-items-center px-6 text-center">
-        <section className="flex max-w-sm flex-col items-center gap-5">
-          <NadirMark size={48} />
-          <h1 className="text-3xl font-bold tracking-tight">Sign in to Nadir</h1>
-          <p className="text-muted">Access your private documents and conversations.</p>
-          {failed && <p role="alert" className="text-danger">Google sign-in didn’t finish. Please try again.</p>}
-          <a href={streamURL("/api/v1/auth/google")} className="rounded-full bg-ink px-6 py-3 font-medium text-white hover:bg-accent-dark">
-            Sign in with Google
-          </a>
-        </section>
-      </main>
-    );
+    return <WorkspacePage key={generation} google={session.google && !session.guest} guest={session.guest} loginFailed={session.loginFailed} />;
   }
 
   return (

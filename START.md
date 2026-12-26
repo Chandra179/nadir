@@ -3,11 +3,11 @@
 An employee should be able to choose a set of company documents, ask a question,
 challenge the answer and open the exact supporting passage. Treat policies,
 design documents, runbooks and incident reports as versioned sources. Never
-allow an unauthenticated visitor access to an employee's notebook.
+give a guest access to an employee's notebook.
 
 Start with the [setup guide](README.md), [engineering instructions](AGENTS.md)
-and [prioritized work](TODO.md). The current app has private user workspaces.
-Shared company access and connectors are future work.
+and [prioritized work](TODO.md). The current app has private user workspaces
+and ephemeral guests. Shared company access and connectors are future work.
 
 ## Agent responsibilities
 
