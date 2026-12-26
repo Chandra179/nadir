@@ -1,4 +1,5 @@
 # Nadir
+See [START.md](START.md) for the enterprise notebook direction and [TODO.md](TODO.md) for release criteria.
 
 Search your documents by keyword and meaning. Ask questions in the dashboard
 and follow citations back to the source passages.

@@ -11,6 +11,7 @@ import (
 )
 
 const promptInstructions = "You are a precise assistant. Answer the question using ONLY the context below.\n" +
+	"When policies conflict, cite each version separately and use explicit effective dates and supersession language. If authority is unclear, report the conflict and ask which version applies. Never infer authority from retrieval order.\n" +
 	"Match the answer to the question: a lookup or \"what is\" question gets the value or formula itself; a \"why\" or \"how\" question gets the answer plus one to three short sentences of explanation from the context.\n" +
 	"Do not pad the answer beyond what the question asks.\n" +
 	"Answer every expressly requested part, including both sides of a comparison. Name the alternatives in your answer; a property of a third alternative is not an answer to the requested comparison. Preserve source conditions and restrictions.\n" +

@@ -100,7 +100,11 @@ func TestRefineBibliographyOnly(t *testing.T) {
 		{{FilePath: "a", Header: "Abstract", LineStart: 1}},
 	}}
 	d := NewDependencies(DependenciesConfig{Searcher: s})
-	result, err := d.retrieve(t.Context(), Request{Generate: true, TopK: 1}, "How is it built?", followup{})
+	var trace Turn
+	result, err := d.retrieve(t.Context(), Request{Generate: true, TopK: 1}, "How is it built?", followup{}, &trace)
+	if len(s.requests) != 2 || trace.RetryQuery != s.requests[1].Query {
+		t.Fatal("retry missing from trace")
+	}
 	if err != nil || len(result.Chunks) != 1 || result.Chunks[0].Header != "Abstract" || len(s.requests) != 2 || !s.requests[1].SkipCache {
 		t.Fatal(result, err)
 	}
@@ -159,5 +163,29 @@ func TestSwitchOverviewOmitsPreviousSubject(t *testing.T) {
 	}
 	if p := g.received(); strings.Contains(p, "Amber") || !strings.Contains(p, "Quartz") || !strings.Contains(p, "supporting passage number") {
 		t.Fatal(p)
+	}
+}
+
+func TestFileSwitchAndVerificationScope(t *testing.T) {
+	h := history.Turn{Query: "What is the SLA?", Answer: "One hour [1].", AttachedFiles: []string{"old.pdf"}, Citations: []history.Citation{{Number: 1, FilePath: "old.pdf"}}}
+	if f := resolveFollowup(Request{Query: "What about updated.PDF?"}, h); len(f.files) > 0 {
+		t.Fatal("carried stale scope")
+	}
+	for _, q := range []string{"¿Estás seguro?", "你确定吗？", "Are you certain?"} {
+		f := resolveFollowup(Request{Query: q}, h)
+		if !f.verify || !slices.Equal(f.files, h.AttachedFiles) {
+			t.Fatal(q, f)
+		}
+	}
+}
+
+func TestSearchBudgetPolicy(t *testing.T) {
+	f := followup{}
+	weak := []search.Chunk{{Header: "Works Cited"}}
+	if f.retryQuery("List the references", weak, true) != "" || f.retryQuery("unrelated", nil, false) != "" {
+		t.Fatal("unnecessary search")
+	}
+	if retry := f.retryQuery(strings.Repeat("term ", 1600), weak, true); retry == "" || len(retry) > 8192 {
+		t.Fatal("invalid additional search")
 	}
 }

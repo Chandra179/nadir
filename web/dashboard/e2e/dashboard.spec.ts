@@ -180,3 +180,16 @@ test("keeps PDF errors and replacement inside the mobile composer", async ({ pag
   await expect(composer.getByText(/Ready to ask/)).toBeAttached();
   await expect(composer.getByText(name)).toHaveCount(0);
 });
+
+test("guest session details stay accessible on narrow screens", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.route("**/api/v1/auth/session", (route) => route.fulfill({ json: { google: true, authenticated: false } }));
+  await page.goto("/");
+  const details = page.getByText(/Chats and files clear when/);
+  await expect(details).toBeHidden();
+  await page.getByRole("button", { name: "Guest" }).click();
+  await expect(details).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign in with Google" })).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await expect(details).toBeHidden();
+});

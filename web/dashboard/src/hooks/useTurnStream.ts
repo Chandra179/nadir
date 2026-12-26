@@ -59,9 +59,9 @@ export function useTurnStream(options: Options) {
     source.addEventListener("metadata", (event) => {
       if (sourceRef.current !== source || !isNewEvent(event)) return;
       try {
-        const { answer_mode, results, count, citations, rewritten_query, elapsed_ms, from_cache } =
+        const { answer_mode, results, count, citations, rewritten_query, retry_query, elapsed_ms, from_cache } =
           JSON.parse((event as MessageEvent<string>).data) as Turn;
-        optionsRef.current.onMetadata?.(turnID, { answer_mode, results, count, citations, rewritten_query, elapsed_ms, from_cache });
+        optionsRef.current.onMetadata?.(turnID, { answer_mode, results, count, citations, rewritten_query, retry_query, elapsed_ms, from_cache });
       } catch {
         finish();
         optionsRef.current.onResync();

@@ -146,3 +146,30 @@ describe("TurnCard", () => {
     expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(before);
   });
 });
+
+it("shows executed searches and separates unused passages from answer sources", async () => {
+  render(<TurnCard turn={{ ...turn, rewritten_query: "policy scope", retry_query: "policy limits",
+    answer: "Policy [2].", citations: [1, 2].map((number) => ({
+      number, retrieval_rank: number, file_path: "policy.md", line_start: number, chunk_index: number, text: "policy", truncated: false,
+    })) }} onEdit={vi.fn()} />);
+  const disclosure = screen.getByRole("button", { name: "1 source · 1 passage" });
+  expect(disclosure).toHaveAttribute("aria-expanded", "false");
+  await userEvent.click(disclosure);
+  expect(within(screen.getByLabelText("Answer sources")).getAllByRole("listitem")).toHaveLength(1);
+  await userEvent.click(screen.getByText("Retrieval and generation details"));
+  expect(screen.getByText(/policy scope/)).toBeVisible();
+  expect(screen.getByText(/policy limits/)).toBeVisible();
+  cleanup();
+});
+
+it("formats Markdown and leaves citation-like code and untrusted images inert", () => {
+  const answer = "**Confirmed** [1]\n\n- See `data[2]`\n\n![image](https://example.org/pixel)\n\n<script>alert(1)</script>";
+  const citations = [1, 2].map((number) => ({ number, retrieval_rank: number, file_path: "test.md",
+    text: "Source text", line_start: number, chunk_index: number, truncated: false }));
+  const { container } = render(<TurnCard turn={{ ...turn, answer, citations }} onEdit={vi.fn()} />);
+  expect(container.querySelector("strong")).toHaveTextContent("Confirmed");
+  expect(container.querySelector("li code")).toHaveTextContent("data[2]");
+  expect(container.querySelector("img,script")).toBeNull();
+  expect(screen.getByRole("button", { name: "1 source · 1 passage" })).toBeVisible();
+  cleanup();
+});

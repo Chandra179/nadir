@@ -110,7 +110,7 @@ func (d *dependencies) StartTurn(ctx context.Context, req Request) Turn {
 		return turn
 	}
 
-	searchResult, err := d.retrieve(ctx, req, retrievalQuery, follow)
+	searchResult, err := d.retrieve(ctx, req, retrievalQuery, follow, &turn)
 	turn.FromCache = searchResult.FromCache
 	if err != nil {
 		operationErr = err
@@ -479,6 +479,7 @@ func (d *dependencies) persistTurn(ctx context.Context, req Request, turn Turn, 
 		ID:             turn.ID,
 		Query:          req.Query,
 		RewrittenQuery: turn.RewrittenQuery,
+		RetryQuery:     turn.RetryQuery,
 		Subject:        turn.Subject,
 		AttachedFiles:  req.AttachedFiles,
 		TopK:           req.TopK,

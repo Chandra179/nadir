@@ -1,9 +1,41 @@
-# Adaptive chat release checklist
+# Nadir roadmap
+
+[Product direction and agent responsibilities](START.md)
+
+## Before P0 — correctness and maintenance
+
+- [x] Fix follow-up scope on file switches, distinguish question from actual searches and show only used citations as answer sources.
+- [ ] Resolve the optional Ragas audit once Pillow ships a fix for GHSA-rr9w-vmjp-9cg9. The dashboard audit is clean.
+- [ ] Keep the adaptive release checklist below as the gate for signed-in routing.
+
+## P0 — trustworthy answers
+
+- [ ] Test policy lookup, conflicting revisions, absent facts, corrections and permission isolation in an evaluation harness. Track citation accuracy separately from retrieval recall.
+- [ ] Check each factual claim against its cited version. Flag unsupported statements, contradictory sources and ambiguous effective dates. Preserve page, section, table and figure references.
+- [ ] Track active file and subject across turns. Handle multilingual challenges, edited turns and deleted files. Test quota exhaustion and guest versus signed-in behavior.
+- [ ] Make each search observable with a bounded execution budget. Include cancellation, retry reason and attempt count.
+
+## P1 — bounded research agent
+
+- [ ] Add read-only tools behind typed Go interfaces. Split comparisons into scoped subquestions. Stop on adequate evidence, redundant results, deadline, cancellation or a cost ceiling.
+- [ ] Compare answer quality, p95 latency and cost against P0. Persist resumable jobs and move stream state off process before adding API replicas.
+
+## P2 — hierarchical document retrieval
+
+- [ ] Index section summaries with links to original pages and table cells. Compare chapter and whole-document retrieval against flat search. Recompute only changed sections and purge deleted versions.
+
+## P3 — connected enterprise knowledge
+
+- [ ] Add tenant membership, group permissions and source ACL refresh before sharing. Test revocation across caches, history, replay and exports.
+- [ ] Pilot a read-only connector with incremental sync, deletion propagation and audit records. Add MCP adapters behind permission checks.
+- [ ] Benchmark GraphRAG only on cross-document questions that still fail. Measure indexing costs and verify source-level access throughout traversal.
+
+## Adaptive chat release checklist
 
 Keep `CHAT_ADAPTIVE=false` for signed-in workspaces until staging results have been reviewed. Guests always use adaptive chat.
 See the [test commands](eval/routing.md#hosted-evaluation) and [routing decision](docs/adr/0039-adaptive-chat.md).
 
-## Staging comparison
+### Staging comparison
 
 - [ ] Record the commit, model versions, corpus hashes, history limits and cache state. Run the same build with adaptive chat off and on, restarting between runs. Use isolated document, cache and history collections.
 - [ ] Replay all [100 prompts](eval/routing_cases.tsv) with their seed conversations. Run the five empty cases on a clean index and the other 95 against [Atlas and Orbit](eval/routing_corpus). Save both sets of answers, routes and errors.
@@ -12,7 +44,7 @@ See the [test commands](eval/routing.md#hosted-evaluation) and [routing decision
 - [ ] Review source support for each answer. Require ≥95% correct citations (at least 40/42) and ≥95% correct abstention (10/10). Compare against the baseline and investigate regressions. [Ragas](eval/README.md) is optional.
 - [ ] Test two accounts with distinct private files. Confirm zero leakage through search, cache, history, citations and stream replay. Verify attachment and filter restrictions.
 
-## Streaming and performance
+### Streaming and performance
 
 - [ ] Reproduce missed subscriptions between POST and the first SSE connection. The local unpaced run missed 25/72,000 turns on 206f5aa, 125/72,000 with the new flag off and 146/72,000 with it on. A paced repeat missed 0/18,000. Check retention at 64 turns, delayed connections and burst traffic.
 - [ ] Verify reconnect with Last-Event-ID, slow clients, cancellation during routing and generation, edit, retry and reload. Check for missing or duplicated metadata, text and citations. Confirm older conversations still render.

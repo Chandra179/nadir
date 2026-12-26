@@ -197,7 +197,7 @@ func (d *dependencies) retrieveGrounded(ctx context.Context, stream *turnStream,
 	if query != req.Query {
 		t.RewrittenQuery = query
 	}
-	result, err := d.retrieve(ctx, req, query, follow)
+	result, err := d.retrieve(ctx, req, query, follow, t)
 	if err != nil {
 		if ctx.Err() == nil {
 			t.GenerateError = failureMessage("Search", err)
